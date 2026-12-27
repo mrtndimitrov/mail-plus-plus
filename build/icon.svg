@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22345c"/><stop offset="1" stop-color="#2f5fd0"/></linearGradient>
+    <mask id="holes"><rect width="1024" height="1024" fill="#fff"/><g fill="#000"><circle cx="92" cy="92" r="27"/><circle cx="92" cy="932" r="27"/><circle cx="92" cy="92" r="27"/><circle cx="932" cy="92" r="27"/><circle cx="197" cy="92" r="27"/><circle cx="197" cy="932" r="27"/><circle cx="92" cy="197" r="27"/><circle cx="932" cy="197" r="27"/><circle cx="302" cy="92" r="27"/><circle cx="302" cy="932" r="27"/><circle cx="92" cy="302" r="27"/><circle cx="932" cy="302" r="27"/><circle cx="407" cy="92" r="27"/><circle cx="407" cy="932" r="27"/><circle cx="92" cy="407" r="27"/><circle cx="932" cy="407" r="27"/><circle cx="512" cy="92" r="27"/><circle cx="512" cy="932" r="27"/><circle cx="92" cy="512" r="27"/><circle cx="932" cy="512" r="27"/><circle cx="617" cy="92" r="27"/><circle cx="617" cy="932" r="27"/><circle cx="92" cy="617" r="27"/><circle cx="932" cy="617" r="27"/><circle cx="722" cy="92" r="27"/><circle cx="722" cy="932" r="27"/><circle cx="92" cy="722" r="27"/><circle cx="932" cy="722" r="27"/><circle cx="827" cy="92" r="27"/><circle cx="827" cy="932" r="27"/><circle cx="92" cy="827" r="27"/><circle cx="932" cy="827" r="27"/><circle cx="932" cy="92" r="27"/><circle cx="932" cy="932" r="27"/><circle cx="92" cy="932" r="27"/><circle cx="932" cy="932" r="27"/></g></mask>
+    <clipPath id="letter"><rect x="222" y="356" width="580" height="396" rx="34"/></clipPath>
+  </defs>
+  <rect x="92" y="92" width="840" height="840" fill="#ffffff" mask="url(#holes)"/>
+  <rect x="158" y="158" width="708" height="708" rx="20" fill="url(#sky)"/>
+  <g clip-path="url(#letter)">
+    <rect x="222" y="356" width="580" height="396" fill="#ffffff"/>
+    <path d="M222 752 440 556M802 752 584 556" stroke="#c3d0ea" stroke-width="20"/>
+    <path d="M206 350 512 606 818 350" fill="#dbe5f8" stroke="#c3d0ea" stroke-width="20" stroke-linejoin="round"/>
+  </g>
+  <path d="M512 438C542 540 560 558 662 588C560 618 542 636 512 738C482 636 464 618 362 588C464 558 482 540 512 438Z" fill="#ffbf3f" stroke="#22345c" stroke-width="24" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="M742 202C752.56 251.10399999999998 758.896 257.44 808 268C758.896 278.56 752.56 284.896 742 334C731.44 284.896 725.104 278.56 676 268C725.104 257.44 731.44 251.10399999999998 742 202Z" fill="#ffbf3f"/>
+</svg>

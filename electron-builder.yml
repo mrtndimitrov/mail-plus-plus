@@ -1,0 +1,29 @@
+appId: mail-plus-plus.client
+productName: Mail++
+files:
+  - out/**
+  - package.json
+  - '!**/node_modules/@anthropic-ai/sdk/{src,bin}/**'
+win:
+  target:
+    - target: nsis
+      arch: x64
+    - target: portable
+      arch: x64
+  # Anthropic's sign-in tool (npm run ant)
+  extraResources:
+    - from: vendor/ant
+      to: ant
+mac:
+  target: dmg
+  category: public.app-category.productivity
+linux:
+  target: [AppImage, deb]
+  category: Email
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Mail++
+  artifactName: Mail++ Setup ${version}.${ext}
+portable:
+  artifactName: Mail++ ${version} portable.${ext}

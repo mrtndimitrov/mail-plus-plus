@@ -1,0 +1,47 @@
+{
+  "name": "mail",
+  "productName": "Mail++",
+  "version": "1.0.0",
+  "description": "A mail app for Windows with AI summaries, replies and rules",
+  "author": "Mail++",
+  "license": "ISC",
+  "private": true,
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "electron-vite dev --watch",
+    "start": "electron-vite preview",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "ant": "node scripts/fetch-ant.mjs",
+    "dist": "npm run ant && npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.11",
+    "nodemailer": "^11.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "dompurify": "^3.5.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "hoodiecrow-imap": "^3.3.1",
+    "marked": "^18.4.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "smtp-server": "^3.23.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
