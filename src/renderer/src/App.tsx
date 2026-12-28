@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComposeKind } from '../../shared/compose.ts'
 import { trashFor } from '../../shared/trash.ts'
-import type { Account, DraftSummary, MailState, MessagePage, MessageSummary, View } from '../../shared/types.ts'
+import { type Account, type DraftSummary, FIRST_MESSAGES, type MailState, type MessagePage, type MessageSummary, type View } from '../../shared/types.ts'
 import { AccountSettings } from './AccountSettings.tsx'
 import { AddAccount } from './AddAccount.tsx'
 import { Contacts } from './Contacts.tsx'
@@ -40,7 +40,8 @@ export function App() {
   const [unreadOnly, setUnreadOnly] = useState(false)
   /** Messages opened while only unread ones are shown. They stay in the list, although they are read now. */
   const opened = useRef<number[]>([])
-  const [limit, setLimit] = useState(PAGE)
+  const following = useRef<((gone: number[]) => number | null) | null>(null)
+  const [limit, setLimit] = useState(FIRST_MESSAGES)
   const [selected, setSelected] = useState<number | null>(null)
   const [editing, setEditing] = useState<Account | 'new' | 'defaults' | 'tags' | 'contacts' | 'rules' | 'drafts' | 'import' | null>(null)
   const [syncingFolder, setSyncingFolder] = useState(false)
@@ -90,7 +91,7 @@ export function App() {
     setStarred(false)
     setUnreadOnly(false)
     opened.current = []
-    setLimit(PAGE)
+    setLimit(FIRST_MESSAGES)
     setSelected(null)
     setReachedEnd(false)
     setLoadingOlder(false)
@@ -151,12 +152,22 @@ export function App() {
     setMarkingRead(false)
   }
 
-  const messages = useMemo(() => page.messages.filter((m) => !leaving.has(m.id)), [page.messages, leaving])
+  const messages = useMemo(() => {
+    const staying = page.messages.filter((m) => !leaving.has(m.id))
+    // Your own answers are only listed beside the mail they belong to.
+    const received = new Set(staying.filter((m) => !m.fromSent).map((m) => m.thread))
+    return staying.filter((m) => !m.fromSent || received.has(m.thread))
+  }, [page.messages, leaving])
 
-  /** Takes messages out of the list at once, and puts them back if `work` fails. */
+  const select = (id: number | null) => {
+    if (unreadOnly && id !== null) opened.current.push(id)
+    setSelected(id)
+  }
+
+  /** Takes messages out of the list at once, and puts them back if `work` fails. Opens the next one in place of the open one. */
   const takeOut = async (ids: number[], work: () => Promise<void>) => {
     setLeaving((old) => new Set([...old, ...ids]))
-    if (selected !== null && ids.includes(selected)) setSelected(null)
+    if (selected !== null && ids.includes(selected)) select(following.current?.(ids) ?? null)
     try {
       await work()
     } catch (e) {
@@ -228,7 +239,9 @@ export function App() {
   }
 
   const folder = state.folders.find((f) => f.id === view)
-  const unread = state.folders.filter((f) => (view === 'inbox' ? f.specialUse === '\\Inbox' : f.id === view)).reduce((n, f) => n + f.unread, 0)
+  const unreadIn = (counted: boolean) => state.folders
+    .filter((f) => (view === 'inbox' ? f.specialUse === '\\Inbox' && state.accounts.some((a) => a.id === f.accountId && a.countUnread === counted) : counted && f.id === view))
+    .reduce((n, f) => n + f.unread, 0)
   const busy = syncingFolder || (view === 'inbox' && Object.values(state.status).some((s) => s.syncing))
 
   return (
@@ -241,9 +254,9 @@ export function App() {
         listKey={`${page.view} ${page.threads} ${page.keyword} ${page.starred} ${page.unreadOnly} ${page.search}`} threads={threads} onToggleThreads={toggleThreads}
         grouped={page.threads && !page.search.trim() && !page.keyword && !page.starred && !page.unreadOnly} starred={starred} onToggleStarred={() => setStarred(!starred)}
         unreadOnly={unreadOnly} onToggleUnread={() => { opened.current = []; setUnreadOnly(!unreadOnly) }} newestAtBottom={!!newestAtBottom[page.view]} onToggleSort={toggleSort}
-        selected={selected} search={search} busy={busy} unread={unread} markingRead={markingRead} onMarkAllRead={markAllRead} loadingOlder={loadingOlder}
+        selected={selected} search={search} busy={busy} unread={unreadIn(true)} uncounted={unreadIn(false)} markingRead={markingRead} onMarkAllRead={markAllRead} loadingOlder={loadingOlder}
         canLoadOlder={page.more || (!reachedEnd && !folder?.local && (page.messages.length > 0 || search !== '' || keyword !== null || starred || unreadOnly))}
-        onSearch={setSearch} onSelect={(id) => { if (unreadOnly) opened.current.push(id); setSelected(id) }} onRefresh={() => { setError(null); void refresh(view) }} onOlder={loadOlder} />
+        onSearch={setSearch} following={following} onSelect={select} onRefresh={() => { setError(null); void refresh(view) }} onOlder={loadOlder} />
       <Splitter label="Width of the message list" variable="--list-width" min={240} readerMin={320} />
       <main className="reader">
         {selected === null
@@ -258,7 +271,7 @@ export function App() {
       )}
       {confirming && (
         <Modal onClose={() => setConfirming(null)}>
-          <DeleteForm local={!!folder?.local} total={confirming.messages.length} permanent={confirming.permanent}
+          <DeleteForm local={confirming.messages.every((m) => state.folders.find((f) => f.id === m.folderId)?.local)} total={confirming.messages.length} permanent={confirming.permanent}
             onDelete={() => remove(confirming.messages, true)} onCancel={() => setConfirming(null)} />
         </Modal>
       )}

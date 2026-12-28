@@ -222,6 +222,9 @@ export interface RuleList {
   events: RuleEvent[]
 }
 
+/** How many of the newest messages of each folder are downloaded without asking, and listed at first. */
+export const FIRST_MESSAGES = 1000
+
 /** Choices made once for all accounts. Each account can still make its own. */
 export interface Defaults {
   /** Loads remote images right away, which lets senders know their message was opened. */
@@ -242,6 +245,8 @@ export interface Preferences extends OwnChoices {
   name: string
   /** Null looks it up when a message is sent. */
   outgoing: OutgoingServer | null
+  /** Whether unread mail in its inbox is part of the total, also on the app's icon. */
+  countUnread: boolean
 }
 
 /** `showImages` and the other choices are the ones in effect; `own` tells which are the account's. */
@@ -250,6 +255,7 @@ export interface Account extends ServerSettings, Defaults {
   name: string
   own: OwnChoices
   outgoing: OutgoingServer | null
+  countUnread: boolean
   email: string
   auth: 'password' | 'google'
   color: number
@@ -333,6 +339,8 @@ export interface MessageSummary {
   /** Those of its tags, along with others the server or another program put there. */
   keywords: string[]
   hasAttachments: boolean
+  /** Listed only as part of a conversation in another folder: it is the copy in Sent of what was written there. */
+  fromSent?: true
 }
 
 export interface Attachment {

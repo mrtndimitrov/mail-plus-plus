@@ -27,7 +27,7 @@ async function setup(messages: string[], options?: { top: boolean }) {
     await mail.syncAll()
     return account
   }
-  const list = () => mail.messages({ view: 'inbox', search: '', limit: 1000 }).messages
+  const list = () => mail.messages({ view: 'inbox', search: '', limit: 2000 }).messages
   return { server, mail, input, add, list }
 }
 
@@ -73,15 +73,15 @@ test('POP3: sync adds new mail, drops removed mail and keeps read marks', async 
 })
 
 test('POP3: large mailboxes download in pages', async () => {
-  const { server, mail, add, list } = await setup(Array.from({ length: 250 }, (_, i) => raw(i + 1)))
+  const { server, mail, add, list } = await setup(Array.from({ length: 1150 }, (_, i) => raw(i + 1)))
   await add()
-  assert.deepEqual(list().map((m) => m.subject), subjects(250, 151))
-  server.append(raw(251))
+  assert.deepEqual(list().map((m) => m.subject), subjects(1150, 151))
+  server.append(raw(1151))
   await mail.syncAll()
-  assert.deepEqual(list().map((m) => m.subject), subjects(251, 151), 'a sync leaves older mail alone')
+  assert.deepEqual(list().map((m) => m.subject), subjects(1151, 151), 'a sync leaves older mail alone')
   assert.equal(await mail.loadOlder('inbox'), true)
   assert.equal(await mail.loadOlder('inbox'), false)
-  assert.deepEqual(list().map((m) => m.subject), subjects(251, 1))
+  assert.deepEqual(list().map((m) => m.subject), subjects(1151, 1))
 })
 
 test('POP3: reads headers, bodies and attachments exactly, however they are split up', async () => {

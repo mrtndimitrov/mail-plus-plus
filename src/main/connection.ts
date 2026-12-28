@@ -6,7 +6,7 @@ import type { Flag, FolderInput, MessageBody, MessageLocation, Store } from './s
 /** Supplies the sign-in data for each new connection. `retry` is true after the last one was rejected. */
 export type Credentials = (retry: boolean) => Promise<{ pass: string } | { accessToken: string }>
 
-/** How many messages a folder's first sync, and each "older messages" step, downloads. */
+/** How many messages each "older messages" step downloads. */
 export const PAGE = 100
 
 /** One account's link to its mail server, whichever protocol it speaks. Connects on demand. */
@@ -16,8 +16,11 @@ export interface MailConnection {
   listFolders(): Promise<FolderInput[]>
   /** The name the owner goes by, read from mail: mail servers have no such field. */
   findOwnerName(email: string): Promise<string | undefined>
-  /** Brings the cached part of a folder up to date. */
-  syncFolder(store: Store, folderId: number, path: string): Promise<void>
+  /**
+   * Brings the cached part of a folder up to date, and fills it up to FIRST_MESSAGES.
+   * Resolves to true when it stopped before that was done, to let other work in between.
+   */
+  syncFolder(store: Store, folderId: number, path: string): Promise<boolean>
   /** Downloads the page of headers before the oldest cached message. False when there are no more. */
   loadOlder(store: Store, folderId: number, path: string): Promise<boolean>
   /** The complete message as it was sent. */

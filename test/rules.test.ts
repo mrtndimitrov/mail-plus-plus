@@ -188,6 +188,22 @@ test('the first mail of an empty inbox counts as new, older mail never does', as
   await full.mail.loadOlder('inbox')
   await full.rules.work()
   assert.equal(full.inbox().filter((m) => m.keywords.length > 0).length, 0)
+
+  // An account from when fewer messages were downloaded at first is filled up, over either protocol.
+  const pop = await startPop3('pop', Array.from({ length: 600 }, (_, i) => raw(i + 1)))
+  cleanup.push(pop.stop)
+  const { id } = await full.mail.addAccount({ protocol: 'pop3', name: 'Pop', email: 'pop@example.com', username: 'pop', password: PASSWORD, host: '127.0.0.1', port: pop.port, security: 'none' })
+  await full.mail.syncAll()
+  full.rules.save(id, { ...RULE, from: 'example.com', tags: [full.urgent.id] })
+  for (const [accountId, total] of [[full.account.id, 130], [id, 600]] as const) {
+    const inbox = full.store.inbox(accountId)!.id
+    const list = () => full.mail.messages({ view: inbox, search: '', limit: 1000 }).messages
+    full.store.deleteMessages(inbox, full.store.locations(list().slice(40).map((m) => m.id)).map((m) => m.uid))
+    assert.equal(list().length, 40)
+    await full.mail.syncAll()
+    await full.rules.work()
+    assert.deepEqual([list().length, list().filter((m) => m.keywords.length > 0).length], [total, 0])
+  }
 })
 
 test('rules work for POP3 accounts, and shared ones outlive their account', async () => {

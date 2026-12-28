@@ -12,6 +12,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
   const [showImagesInJunk, setShowImagesInJunk] = useState(account.own.showImagesInJunk)
   const [checkSeconds, setCheckSeconds] = useState(String(account.own.checkSeconds ?? ''))
   const [method, setMethod] = useState(account.own.ai)
+  const [countUnread, setCountUnread] = useState(account.countUnread)
   const ai = useAi()
   const ownService = method === 'off' ? null : method
   const [outgoing, setOutgoing] = useState<OutgoingServer>(account.outgoing ?? { host: '', port: 465, security: 'tls' as Security })
@@ -31,7 +32,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
     await run(signIn ? 'Signing in…' : 'Saving…', async () => {
       if (signIn) await window.mail.updateAccount(account.id, form)
       if (ownService && ai.change) await window.mail.setAi(ai.change)
-      await window.mail.setPreferences(account.id, { name, showImages, showImagesInJunk, checkSeconds: checkSeconds === '' ? null : Number(checkSeconds), ai: method, outgoing: outgoing.host.trim() ? outgoing : null })
+      await window.mail.setPreferences(account.id, { name, countUnread, showImages, showImagesInJunk, checkSeconds: checkSeconds === '' ? null : Number(checkSeconds), ai: method, outgoing: outgoing.host.trim() ? outgoing : null })
     })
   }
 
@@ -77,6 +78,10 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
         {account.protocol === 'imap' && (
           <ImageChoice label="Images in the Junk folder" value={showImagesInJunk} standard={defaults.showImagesInJunk} onChange={setShowImagesInJunk} />
         )}
+        <label className="check">
+          <input type="checkbox" checked={countUnread} onChange={(e) => setCountUnread(e.target.checked)} />
+          <span>Count unread mail in the total<small>The number beside All inboxes and on the app's icon. The account's own inbox always shows its count.</small></span>
+        </label>
         <label>AI service
           <select value={method ?? ''} onChange={(e) => setMethod((e.target.value || null) as AiChoice | null)}>
             <option value="">Default ({METHOD_NAMES[defaults.ai]})</option>

@@ -28,7 +28,7 @@ export class LocalFolders implements FolderAccess {
     throw new Error("Mail that is kept only on this computer can't be moved to a folder on the mail server.")
   }
 
-  async syncFolder(): Promise<void> {}
+  async syncFolder(): Promise<boolean> { return false }
   async loadOlder(): Promise<boolean> { return false }
   // The database is changed by the caller, which is all there is to do.
   async setFlag(): Promise<void> {}

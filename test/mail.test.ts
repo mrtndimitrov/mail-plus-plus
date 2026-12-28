@@ -100,17 +100,32 @@ test('folders are ordered and can be opened', async () => {
   assert.equal(mail.messages({ ...all, view: books.id }).messages[0]!.subject, 'In a folder')
 })
 
+test('an account can be left out of the total unread count', async () => {
+  const [a, b] = [await serve('anna', [raw(1), raw(2)]), await serve('boris', [raw(3)])]
+  const { mail, store } = createMail()
+  const anna = await mail.addAccount(input('anna', a.port))
+  await mail.addAccount(input('boris', b.port))
+  await mail.syncAll()
+  assert.equal(store.inboxUnread(), 3)
+  mail.setPreferences(anna.id, { countUnread: false })
+  mail.setPreferences(anna.id, { name: 'Anna' })
+  assert.equal(store.inboxUnread(), 1)
+  assert.deepEqual(mail.state().accounts.map((x) => x.countUnread), [false, true])
+  assert.equal(store.inbox(anna.id)!.unread, 2)
+})
+
 test('large folders download in pages', async () => {
-  const server = await serve('anna', range(1, 250).map((n) => raw(n)))
+  const server = await serve('anna', range(1, 1150).map((n) => raw(n)))
   const { mail } = createMail()
   await mail.addAccount(input('anna', server.port))
   await mail.syncAll()
-  assert.equal(mail.messages(all).messages.length, 100)
+  const count = () => mail.messages({ ...all, limit: 2000 }).messages.length
+  assert.equal(count(), 1000)
   assert.equal(mail.messages({ ...all, limit: 50 }).more, true)
   assert.equal(await mail.loadOlder('inbox'), true)
-  assert.equal(mail.messages(all).messages.length, 200)
+  assert.equal(count(), 1100)
   assert.equal(await mail.loadOlder('inbox'), false)
-  assert.deepEqual(mail.messages(all).messages.map((m) => m.subject), range(1, 250).reverse().map((n) => `Message ${n}`))
+  assert.deepEqual(mail.messages({ ...all, limit: 2000 }).messages.map((m) => m.subject), range(1, 1150).reverse().map((n) => `Message ${n}`))
 })
 
 test('sync picks up new mail, flag changes and deletions', async () => {
@@ -143,6 +158,7 @@ test('each account is checked at its own interval, and less often while it fails
   assert.deepEqual([anna.showImages, anna.showImagesInJunk, anna.checkSeconds], [true, false, 120])
   await mail.syncAll()
   mail.setPreferences(anna.id, { checkSeconds: 30, showImages: false })
+  assert.equal(anna.countUnread, true)
   assert.deepEqual(mail.state().accounts.map((x) => [x.name, x.showImages, x.checkSeconds]), [['anna', false, 30], ['boris', true, 120]])
   mail.setPreferences(anna.id, { showImagesInJunk: true })
   assert.deepEqual(mail.state().accounts.map((x) => [x.showImages, x.showImagesInJunk]), [[false, true], [true, false]])
@@ -190,7 +206,7 @@ test('choices made before there were defaults are kept', () => {
   }
   first.close()
   const db = new DatabaseSync(file)
-  db.exec(`DROP TABLE rule_queue; DROP TABLE rule_log; DROP TABLE rules; ALTER TABLE accounts DROP COLUMN ai_rules; ALTER TABLE folders DROP COLUMN last_uid; ALTER TABLE folders DROP COLUMN local; DROP TABLE local_mail; ALTER TABLE accounts DROP COLUMN own_show_images; ALTER TABLE accounts DROP COLUMN own_show_images_in_junk;
+  db.exec(`DROP TABLE rule_queue; DROP TABLE rule_log; DROP TABLE rules; ALTER TABLE accounts DROP COLUMN ai_rules; ALTER TABLE accounts DROP COLUMN count_unread; ALTER TABLE folders DROP COLUMN last_uid; ALTER TABLE folders DROP COLUMN local; DROP TABLE local_mail; ALTER TABLE accounts DROP COLUMN own_show_images; ALTER TABLE accounts DROP COLUMN own_show_images_in_junk;
     ALTER TABLE accounts DROP COLUMN own_check_seconds; ALTER TABLE accounts DROP COLUMN own_summaries; DROP TABLE ai; DROP TABLE summaries; DROP TABLE defaults; DROP TABLE tags; DROP TABLE local_tags; DROP TABLE contacts; DROP TABLE shared_contacts; DROP TABLE drafts; ALTER TABLE accounts DROP COLUMN position; DROP TABLE remembered; ALTER TABLE accounts DROP COLUMN outgoing_json; ALTER TABLE messages DROP COLUMN reply_json; ALTER TABLE messages DROP COLUMN keywords;
     ALTER TABLE accounts ADD COLUMN show_images INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE accounts ADD COLUMN show_images_in_junk INTEGER NOT NULL DEFAULT 0;
@@ -215,6 +231,12 @@ test('new mail arrives without asking for it', async () => {
   await new Promise((resolve) => setTimeout(resolve, 1300))
   server.append(raw(2))
   await until(() => mail.messages(all).messages.length === 2)
+
+  // Also after another folder was open.
+  await mail.sync(mail.state().folders.find((f) => f.specialUse !== '\\Inbox' && f.selectable)!.id)
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  server.append(raw(3))
+  await until(() => mail.messages(all).messages.length === 3)
 })
 
 test('a changed UIDVALIDITY discards the cached messages', async () => {

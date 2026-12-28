@@ -88,3 +88,26 @@ test('pages hold whole conversations, searches single messages, and accounts sta
   assert.deepEqual(threads(4).more, false)
   assert.deepEqual(threads(2, 're-').list.flat(), ['re-re-plan', 're-plan'])
 })
+
+test('your own answers from Sent are part of the conversation, wherever they were sent from', async () => {
+  const server = await startServer('anna', [mail('ask', 1), mail('other', 2), mail('self', 3)],
+    [mail('answer', 4, { 'In-Reply-To': '<ask@x>' }), mail('unrelated', 5), mail('self', 3)])
+  cleanup.push(server.stop)
+  const { mail: app, add, threads } = client()
+  await add('imap', 'anna', server.port)
+  const page = () => app.messages({ view: 'inbox', search: '', limit: 10, threads: true }).messages
+  // The answer brings its conversation to the top. Mail to yourself shows once, and mail nobody answered not at all.
+  assert.deepEqual(threads().list, [['answer', 'ask'], ['self'], ['other']])
+  assert.deepEqual(page().filter((m) => m.fromSent).map((m) => m.subject), ['answer'])
+  assert.deepEqual([threads(1).list, threads(1).more], [[['answer', 'ask']], true])
+  assert.deepEqual(threads(10, 'answer').list, [], 'searches stay within the folder')
+  assert.ok(app.messages({ view: 'inbox', search: '', limit: 10 }).messages.every((m) => !m.fromSent))
+
+  // Without the mail it answers, it is only in Sent, and is not listed in Trash either.
+  const folder = (use: string) => app.state().folders.find((f) => f.specialUse === use)!.id
+  await app.deleteMessages([page().find((m) => m.subject === 'ask')!.id], false)
+  await app.sync(folder('\\Trash'))
+  assert.deepEqual(threads().list, [['self'], ['other']])
+  assert.deepEqual(app.messages({ view: folder('\\Trash'), search: '', limit: 10, threads: true }).messages.map((m) => m.subject), ['ask'])
+  assert.equal(app.messages({ view: folder('\\Sent'), search: '', limit: 10, threads: true }).messages.length, 3)
+})

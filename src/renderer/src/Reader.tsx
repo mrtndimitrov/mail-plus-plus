@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { type ComposeKind, replyRecipients } from '../../shared/compose.ts'
 import type { Account, Address, Folder, MessageDetail, Tag, TagRule } from '../../shared/types.ts'
 import { displayName, fileSize, fullAddress, fullDate, isDraft } from './format.ts'
@@ -84,6 +84,8 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
   const others = replyRecipients(message, [], account?.email ?? '', true).cc.length > 0
   const isSeen = seen ?? message.seen
   const toggleSeen = () => window.mail.setSeen([id], !isSeen).catch((e: Error) => onError(e.message))
+  // The next message opens in its place, and the second half of a double click must not hit that one.
+  const once = (event: MouseEvent, action: Action) => { if (event.detail < 2) onAction(action, message) }
   const save = (index: number) => window.mail.saveAttachment(id, index).catch((e: Error) => onError(e.message))
 
   return (
@@ -108,11 +110,11 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
             {summaries && <button title="Opens a reply written by AI, which you can change before sending" onClick={() => window.mail.aiReply(id).catch((e: Error) => onError(e.message))}><Icon name="spark" />AI reply</button>}
             </>}
             {spamTarget && (
-              <button title={junk ? 'Moves it back to the inbox' : 'Moves it to the Junk folder'} onClick={() => onAction({ moveTo: spamTarget.id }, message)}>
+              <button title={junk ? 'Moves it back to the inbox' : 'Moves it to the Junk folder'} onClick={(e) => once(e, { moveTo: spamTarget.id })}>
                 <Icon name={junk ? 'inbox' : 'junk'} />{junk ? 'Not spam' : 'Mark as spam'}
               </button>
             )}
-            <button onClick={() => onAction('delete', message)}><Icon name="trash" />Delete</button>
+            <button onClick={(e) => once(e, 'delete')}><Icon name="trash" />Delete</button>
           </div>
         </div>
         {account && <Stamp account={account} large />}

@@ -1,7 +1,7 @@
 {
   "name": "mail",
   "productName": "Mail++",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A mail app for Windows with AI summaries, replies and rules",
   "author": "Mail++",
   "license": "ISC",

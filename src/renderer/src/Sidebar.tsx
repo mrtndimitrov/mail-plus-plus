@@ -27,7 +27,7 @@ interface Props {
 export function Sidebar({ state, view, onView, onAdd, onEdit, onSettings, onTags, onCompose, onContacts, onRules, drafts, onDrafts, onOrder }: Props) {
   const order = state.accounts.map((a) => a.id)
   const reorder = useReorder(order, onOrder, (id) => `[data-account="${id}"] .account-name`)
-  const inboxUnread = state.folders.filter((f) => f.specialUse === '\\Inbox').reduce((n, f) => n + f.unread, 0)
+  const inboxUnread = state.folders.filter((f) => f.specialUse === '\\Inbox' && state.accounts.some((a) => a.id === f.accountId && a.countUnread)).reduce((n, f) => n + f.unread, 0)
   // The folder left open last time can be far down the list.
   useEffect(() => {
     // Returns a promise, which must not become the effect's clean-up.

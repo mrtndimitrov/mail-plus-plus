@@ -87,14 +87,14 @@ export class Transfer {
     return {
       version: VERSION, defaults: this.store.defaults(), ai: { settings: this.services.settings(), keys: this.services.keys() },
       tags: tags.map(({ keyword, name, color }) => ({ keyword, name, color })),
-      accounts: accounts.map(({ id, name, email, protocol, host, port, security, username, auth, outgoing, own, aiRules }) => {
+      accounts: accounts.map(({ id, name, email, protocol, host, port, security, username, auth, outgoing, countUnread, own, aiRules }) => {
         let secret: string
         try {
           secret = this.vault.decrypt(this.store.secret(id))
         } catch {
           throw new Error(`The saved sign-in of ${email} can't be read. Sign in to it again in its settings first.`)
         }
-        return { email, protocol, host, port, security, username, auth, secret, preferences: { name, outgoing, ...own }, aiRules, contacts: this.store.knownContacts(id) }
+        return { email, protocol, host, port, security, username, auth, secret, preferences: { name, outgoing, countUnread, ...own }, aiRules, contacts: this.store.knownContacts(id) }
       }),
       rules: this.store.allRules().map(({ accountId, rule: { tags: ids, ...rule } }) => ({
         account: accountId === null ? null : accounts.findIndex((a) => a.id === accountId),
@@ -120,7 +120,8 @@ export class Transfer {
           updated++
         } else added++
         const id = same?.id ?? this.store.addAccount(input, sealed, auth).id
-        this.store.setPreferences(id, preferences)
+        // Older files don't say.
+        this.store.setPreferences(id, { ...preferences, countUnread: preferences.countUnread ?? true })
         this.store.setAiRules(id, aiRules)
         this.store.addContacts(id, contacts)
         return id

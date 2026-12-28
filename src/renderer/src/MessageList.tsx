@@ -26,6 +26,8 @@ interface Props {
   search: string
   busy: boolean
   unread: number
+  /** Unread messages listed here that belong to accounts left out of the total. */
+  uncounted: number
   markingRead: boolean
   canLoadOlder: boolean
   loadingOlder: boolean
@@ -45,6 +47,8 @@ interface Props {
   unreadOnly: boolean
   onToggleUnread(): void
   onOlder(): void
+  /** Set to a function that finds the message to open once the given ones are gone. */
+  following: RefObject<((gone: number[]) => number | null) | null>
 }
 
 interface RowData {
@@ -57,6 +61,9 @@ interface RowData {
 
 /** The messages a row stands for: all of them for a closed conversation. */
 const covered = (r: RowData) => (r.thread && !r.open ? r.thread : [r.message])
+
+/** Those that deleting, marking and picking the row applies to. A closed conversation leaves your copies in Sent alone. */
+const affected = (r: RowData) => (r.thread && !r.open ? r.thread.filter((m) => !m.fromSent) : [r.message])
 
 /** One row per message, except that a closed conversation is a single row. Newest first. */
 function toRows(messages: MessageSummary[], grouped: boolean, open: Set<number>): RowData[] {
@@ -82,6 +89,19 @@ export function MessageList(props: Props) {
   // A closed conversation stands in for the messages it hides.
   const isSelected = (r: RowData) => covered(r).some((m) => m.id === selected)
   const active = rows.find(isSelected)
+  // The next one down that stays, or else the next one up. A closed conversation goes on with what is left of it.
+  useEffect(() => {
+    props.following.current = (gone) => {
+      const from = active ? rows.indexOf(active) : -1
+      if (from < 0) return null
+      const received = new Set(own.filter((m) => !gone.includes(m.id)).map((m) => m.thread))
+      for (const r of [...rows.slice(from), ...rows.slice(0, from).reverse()]) {
+        const left = covered(r).find((m) => !gone.includes(m.id) && (!m.fromSent || received.has(m.thread)))
+        if (left) return left.id
+      }
+      return null
+    }
+  })
   const list = useRef<HTMLDivElement>(null)
   const { onScroll } = useScrollPosition(list, rows, props.listKey, newestAtBottom)
 
@@ -94,7 +114,9 @@ export function MessageList(props: Props) {
   // Leaves out messages that have gone since.
   const picked = useMemo(() => props.messages.filter((m) => picks.has(m.id)), [props.messages, picks])
   const picking = selecting || picked.length > 0
-  const isPicked = (r: RowData) => covered(r).every((m) => picks.has(m.id))
+  /** Everything in this folder itself. */
+  const own = useMemo(() => props.messages.filter((m) => !m.fromSent), [props.messages])
+  const isPicked = (r: RowData) => affected(r).every((m) => picks.has(m.id))
 
   const stopPicking = () => {
     setSelecting(false)
@@ -109,9 +131,9 @@ export function MessageList(props: Props) {
 
   const togglePick = (r: RowData) => {
     // The first Ctrl+click adds to the message being read.
-    const next = new Set(picking || !active ? picks : covered(active).map((m) => m.id))
+    const next = new Set(picking || !active ? picks : affected(active).map((m) => m.id))
     const remove = picking && isPicked(r)
-    for (const m of covered(r)) remove ? next.delete(m.id) : next.add(m.id)
+    for (const m of affected(r)) remove ? next.delete(m.id) : next.add(m.id)
     setPicks(next)
   }
 
@@ -122,7 +144,7 @@ export function MessageList(props: Props) {
       const start = anchor.current ?? active?.message.id
       const from = rows.findIndex((row) => covered(row).some((m) => m.id === start))
       const range = from < 0 ? [r] : rows.slice(Math.min(from, to), Math.max(from, to) + 1)
-      setPicks(new Set([...(add ? picks : []), ...range.flatMap(covered).map((m) => m.id)]))
+      setPicks(new Set([...(add ? picks : []), ...range.flatMap(affected).map((m) => m.id)]))
       // The start stays, so another Shift+click adjusts the same range.
       anchor.current = from < 0 ? r.message.id : start!
       return
@@ -144,7 +166,7 @@ export function MessageList(props: Props) {
     if (!row && !usePicks) return
     const box = byKeyboard ? document.getElementById(`message-${row?.message.id}`)?.getBoundingClientRect() : undefined
     setMenu({
-      ids: new Set((usePicks ? picked : covered(row!)).map((m) => m.id)),
+      ids: new Set((usePicks ? picked : affected(row!)).map((m) => m.id)),
       x: box ? box.left + 24 : event.clientX, y: box ? box.bottom : event.clientY
     })
   }
@@ -166,7 +188,7 @@ export function MessageList(props: Props) {
     if (event.key === 'Escape' && picking) return stopPicking()
     if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
-      return setPicks(new Set(props.messages.map((m) => m.id)))
+      return setPicks(new Set(own.map((m) => m.id)))
     }
     if (event.key === ' ' && selecting && active) {
       event.preventDefault()
@@ -177,7 +199,7 @@ export function MessageList(props: Props) {
       return
     }
     if (/^[0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const targets = picked.length > 0 ? picked : active ? covered(active) : []
+      const targets = picked.length > 0 ? picked : active ? affected(active) : []
       const chosen = tags[Number(event.key) - 1]
       if (targets.length === 0) return
       if (event.key === '0') props.onAction('untag', targets)
@@ -240,9 +262,9 @@ export function MessageList(props: Props) {
         {picking ? (
           <div className="list-bar">
             <input type="checkbox" aria-label="Select all messages shown" title="Select all messages shown"
-              checked={picked.length > 0 && picked.length === props.messages.length}
-              ref={(box) => { if (box) box.indeterminate = picked.length > 0 && picked.length < props.messages.length }}
-              onChange={(e) => setPicks(new Set(e.target.checked ? props.messages.map((m) => m.id) : []))} />
+              checked={picked.length > 0 && own.every((m) => picks.has(m.id))}
+              ref={(box) => { if (box) box.indeterminate = picked.length > 0 && !own.every((m) => picks.has(m.id)) }}
+              onChange={(e) => setPicks(new Set(e.target.checked ? own.map((m) => m.id) : []))} />
             <span className="picked-count" role="status">{picked.length} selected</span>
             <button className="actions" aria-haspopup="menu" disabled={picked.length === 0}
               onClick={(e) => {
@@ -255,9 +277,11 @@ export function MessageList(props: Props) {
           </div>
         ) : (
         <div className="list-bar">
-          <span>{props.unread > 0 ? `${props.unread} unread` : 'No unread messages'}</span>
+          <span title={props.unread > 0 && props.uncounted > 0 ? `Plus ${props.uncounted} in accounts that are left out of the total` : undefined}>
+            {props.unread > 0 ? `${props.unread} unread` : props.uncounted > 0 ? `${props.uncounted} unread, not counted` : 'No unread messages'}
+          </span>
           {/* It covers the whole folder, so it would mislead beside search results. */}
-          {props.unread > 0 && !search && !tag && !starred && (
+          {props.unread + props.uncounted > 0 && !search && !tag && !starred && (
             <button className="link" disabled={props.markingRead} onClick={props.onMarkAllRead}>
               {props.markingRead ? 'Marking as read…' : 'Mark all as read'}
             </button>
@@ -272,11 +296,11 @@ export function MessageList(props: Props) {
         {newestAtBottom && older}
         {rows.map((r) => (
           <Row key={r.message.id} row={r} tags={tags} account={accounts.find((a) => a.id === r.message.accountId)} selected={picking ? isPicked(r) : isSelected(r)}
-            checkbox={selecting ? (isPicked(r) ? 'all' : covered(r).some((m) => picks.has(m.id)) ? 'some' : 'none') : undefined}
+            checkbox={selecting ? (isPicked(r) ? 'all' : affected(r).some((m) => picks.has(m.id)) ? 'some' : 'none') : undefined}
             menuOpen={covered(r).some((m) => menu?.ids.has(m.id))}
             onClick={(event) => onRowClick(r, event)}
             onOpen={isDraft(r.message, props.folders) ? () => props.onAction({ compose: 'draft' }, [r.message]) : undefined}
-            onAction={(action) => props.onAction(action, covered(r))}
+            onAction={(action) => props.onAction(action, affected(r))}
             onToggle={() => setThreadOpen(r.message.thread, !r.open)} />
         ))}
         {rows.length === 0 && (
@@ -348,12 +372,12 @@ function Row({ row, tags, account, selected, checkbox, menuOpen, onClick, onOpen
   onToggle(): void
 }) {
   const { message: m, thread, open, isReply } = row
-  const messages = covered(row)
+  const messages = affected(row)
   const unread = messages.some((c) => !c.seen)
   const important = messages.some((c) => c.flagged)
   const tagged = tagsOn(messages, tags)
   const which = messages.length > 1 ? ` all ${messages.length} messages` : ''
-  const senders = [...new Set(messages.toReversed().map((c) => displayName(c.from)))].join(', ')
+  const senders = [...new Set(covered(row).toReversed().map((c) => (c.fromSent ? 'You' : displayName(c.from))))].join(', ')
   return (
     <div id={`message-${m.id}`} role="option" aria-selected={selected} onClick={onClick}
       onDoubleClick={(e) => { if (!checkbox && !(e.target as Element).closest('button')) onOpen?.() }}
@@ -367,7 +391,8 @@ function Row({ row, tags, account, selected, checkbox, menuOpen, onClick, onOpen
       <span className="subject">{m.subject || '(no subject)'}</span>
       <span className="marks">
         {checkbox && important && <><Icon name="star" /><span className="visually-hidden">Important</span></>}
-        {messages.some((c) => c.hasAttachments) && <Icon name="clip" />}
+        {m.fromSent && (open || isReply) && <span title="You sent this. It is in the Sent folder."><Icon name="sent" /></span>}
+        {covered(row).some((c) => c.hasAttachments) && <Icon name="clip" />}
         {thread && (
           <button className="thread-toggle" tabIndex={-1} aria-expanded={open} title={open ? 'Hide earlier messages' : 'Show earlier messages'}
             aria-label={`${thread.length} messages in this conversation`} onClick={(e) => { e.stopPropagation(); onToggle() }}>

@@ -1,11 +1,13 @@
 import { connect as connectPlain, isIP, type Socket } from 'node:net'
 import { connect as connectTls } from 'node:tls'
 import { simpleParser, type AddressObject } from 'mailparser'
-import type { Address, ServerSettings } from '../shared/types.ts'
+import { type Address, FIRST_MESSAGES, type ServerSettings } from '../shared/types.ts'
 import { messageIds, PAGE, type Credentials, type MailConnection } from './connection.ts'
 import type { FolderInput, MessageInput, MessageLocation, Store } from './store.ts'
 
 const TIMEOUT = 30_000
+/** How many of the first messages one visit gets: they come one by one, and nothing else can use the mailbox meanwhile. */
+const VISIT = 250
 const END = Buffer.from('\r\n.\r\n')
 
 /** The server answered a command with -ERR. */
@@ -281,20 +283,28 @@ export class Pop3Connection implements MailConnection {
     })
   }
 
-  syncFolder(store: Store, folderId: number): Promise<void> {
+  syncFolder(store: Store, folderId: number): Promise<boolean> {
     return this.visit(async (session) => {
       const { listed, known, oldest } = await this.compare(session, store, folderId)
       const present = new Set(listed.map(([id]) => id))
       store.deleteMessages(folderId, [...known].filter(([id]) => !present.has(id)).map(([, uid]) => uid))
       const unlinked = new Set(store.unlinked(folderId))
       const missing = oldest === undefined
-        ? listed.slice(-PAGE)
+        ? listed.slice(-VISIT)
         : listed.filter(([id, number]) => (known.has(id) ? unlinked.has(known.get(id)!) : number > oldest))
       // The cache is only empty after the first time when the mailbox was, too.
       const arrived = store.lastUid(folderId) !== null && (oldest !== undefined || known.size === 0)
       await this.download(session, store, folderId, missing, arrived)
+      const before = store.uidls(folderId).size
+      const room = Math.min(VISIT, FIRST_MESSAGES - before)
+      const older = oldest === undefined || room <= 0 ? [] : listed.filter(([, number]) => number < oldest).slice(-room)
+      await this.download(session, store, folderId, older)
+      const after = store.uidls(folderId).size
+      // Unless the last ones can't be read, which would never end.
+      const progress = oldest === undefined ? after > 0 : after > before
       store.setLastUid(folderId, 0)
       store.recountUnread(folderId)
+      return progress && after < FIRST_MESSAGES && after < listed.length
     })
   }
 

@@ -1,5 +1,6 @@
 import { ImapFlow, type FetchMessageObject, type MessageAddressObject, type MessageStructureObject } from 'imapflow'
 import type { Address, ServerSettings } from '../shared/types.ts'
+import { FIRST_MESSAGES } from '../shared/types.ts'
 import { messageIds, PAGE, type Credentials, type MailConnection } from './connection.ts'
 import type { Flag, FolderInput, Marks, MessageInput, MessageLocation, Store } from './store.ts'
 
@@ -51,6 +52,7 @@ export class ImapConnection implements MailConnection {
   private credentials: Credentials
   private rejected = false
   private onInboxChange: () => void
+  private returning: ReturnType<typeof setTimeout> | undefined
 
   constructor(server: ServerSettings, credentials: Credentials, onInboxChange: () => void = () => {}) {
     this.server = server
@@ -110,6 +112,7 @@ export class ImapConnection implements MailConnection {
 
   close(): void {
     this.closed = true
+    clearTimeout(this.returning)
     this.client?.then((c) => c.close(), () => {})
     this.client = null
   }
@@ -121,6 +124,9 @@ export class ImapConnection implements MailConnection {
       return await work(client)
     } finally {
       lock.release()
+      // The server only tells about new mail in the folder that is open, so go back to the inbox when done elsewhere.
+      clearTimeout(this.returning)
+      if (path.toUpperCase() !== 'INBOX' && !this.closed) this.returning = setTimeout(this.onInboxChange, 1000).unref()
     }
   }
 
@@ -183,7 +189,7 @@ export class ImapConnection implements MailConnection {
   }
 
   /** Brings the cached part of a folder up to date: new mail, changed flags, deletions. */
-  async syncFolder(store: Store, folderId: number, path: string): Promise<void> {
+  async syncFolder(store: Store, folderId: number, path: string): Promise<boolean> {
     await this.inFolder(path, async (client) => {
       const mailbox = client.mailbox
       if (!mailbox) throw new Error(`Can't open ${path}.`)
@@ -211,26 +217,33 @@ export class ImapConnection implements MailConnection {
         for (const uids of batches(store.unlinked(folderId))) await this.download(client, store, folderId, uids, true, last)
         if (firstNew !== Infinity) await this.download(client, store, folderId, `${firstNew}:*`, true, last)
       }
-      if (store.uids(folderId).length === 0 && mailbox.exists > 0) {
-        await this.download(client, store, folderId, `${Math.max(1, mailbox.exists - PAGE + 1)}:*`, false, last)
+      const have = store.uids(folderId)
+      if (have.length === 0 && mailbox.exists > 0) {
+        await this.download(client, store, folderId, `${Math.max(1, mailbox.exists - FIRST_MESSAGES + 1)}:*`, false, last)
+      } else if (have.length < FIRST_MESSAGES && mailbox.exists > have.length) {
+        await this.downloadOlder(client, store, folderId, FIRST_MESSAGES - have.length)
       }
       store.setLastUid(folderId, Math.max(last ?? 0, store.uids(folderId).at(-1) ?? 0))
       const unseen = await client.search({ seen: false }, { uid: true })
       if (unseen) store.setUnread(folderId, unseen.length)
     })
+    return false
   }
 
   /** Downloads the next page of headers before the oldest cached message. False when there are none. */
   async loadOlder(store: Store, folderId: number, path: string): Promise<boolean> {
-    return this.inFolder(path, async (client) => {
-      const oldest = store.uids(folderId)[0]
-      if (oldest === undefined || oldest <= 1) return false
-      const older = (await client.search({ uid: `1:${oldest - 1}` }, { uid: true })) || []
-      if (older.length === 0) return false
-      const page = older.sort((a, b) => a - b).slice(-PAGE)
-      await this.download(client, store, folderId, `${page[0]}:${page.at(-1)}`, true)
-      return older.length > PAGE
-    })
+    return this.inFolder(path, (client) => this.downloadOlder(client, store, folderId, PAGE))
+  }
+
+  /** Downloads up to `count` messages from before the oldest cached one. False when none are left after that. */
+  private async downloadOlder(client: ImapFlow, store: Store, folderId: number, count: number): Promise<boolean> {
+    const oldest = store.uids(folderId)[0]
+    if (oldest === undefined || oldest <= 1) return false
+    const older = (await client.search({ uid: `1:${oldest - 1}` }, { uid: true })) || []
+    if (older.length === 0) return false
+    const page = older.sort((a, b) => a - b).slice(-count)
+    await this.download(client, store, folderId, `${page[0]}:${page.at(-1)}`, true)
+    return older.length > count
   }
 
   /** Messages after `last` have just arrived. */

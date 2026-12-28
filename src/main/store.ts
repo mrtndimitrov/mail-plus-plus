@@ -149,7 +149,8 @@ const MIGRATIONS = [
    UPDATE rules SET position = id`,
   // Folders that no mail server has. Their messages exist only here, complete.
   `ALTER TABLE folders ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
-   CREATE TABLE local_mail (message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, source BLOB NOT NULL)`
+   CREATE TABLE local_mail (message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, source BLOB NOT NULL)`,
+  'ALTER TABLE accounts ADD COLUMN count_unread INTEGER NOT NULL DEFAULT 1'
 ]
 
 export interface FolderInput {
@@ -257,7 +258,7 @@ const toAccount = (r: Row): Account => ({
   showImagesInJunk: !!(r.own_show_images_in_junk ?? r.show_images_in_junk),
   checkSeconds: r.own_check_seconds ?? r.check_seconds,
   ai: r.own_summaries ?? r.summaries,
-  outgoing: r.outgoing_json && JSON.parse(r.outgoing_json),
+  outgoing: r.outgoing_json && JSON.parse(r.outgoing_json), countUnread: !!r.count_unread,
   own: {
     showImages: toChoice(r.own_show_images), showImagesInJunk: toChoice(r.own_show_images_in_junk), checkSeconds: r.own_check_seconds,
     ai: r.own_summaries
@@ -384,10 +385,10 @@ export class Store {
     this.run('UPDATE accounts SET outgoing_json = ? WHERE id = ?', server && JSON.stringify(server), id)
   }
 
-  setPreferences(id: number, { name, outgoing, showImages, showImagesInJunk, checkSeconds, ai }: Preferences): void {
+  setPreferences(id: number, { name, outgoing, countUnread, showImages, showImagesInJunk, checkSeconds, ai }: Preferences): void {
     this.run(
-      'UPDATE accounts SET name = ?, own_show_images = ?, own_show_images_in_junk = ?, own_check_seconds = ?, own_summaries = ?, outgoing_json = ? WHERE id = ?',
-      name, fromChoice(showImages), fromChoice(showImagesInJunk), checkSeconds, ai, outgoing && JSON.stringify(outgoing), id
+      'UPDATE accounts SET name = ?, own_show_images = ?, own_show_images_in_junk = ?, own_check_seconds = ?, own_summaries = ?, outgoing_json = ?, count_unread = ? WHERE id = ?',
+      name, fromChoice(showImages), fromChoice(showImagesInJunk), checkSeconds, ai, outgoing && JSON.stringify(outgoing), +countUnread, id
     )
   }
 
@@ -771,9 +772,9 @@ export class Store {
     return row && Buffer.from(row.source)
   }
 
-  /** Unread messages in the inboxes of all accounts. */
+  /** Unread messages in the inboxes of all accounts that count towards the total. */
   inboxUnread(): number {
-    return this.get("SELECT coalesce(sum(unread), 0) AS unread FROM folders WHERE special_use = '\\Inbox'")!.unread
+    return this.get("SELECT coalesce(sum(unread), 0) AS unread FROM folders f JOIN accounts a ON a.id = f.account_id WHERE special_use = '\\Inbox' AND a.count_unread = 1")!.unread
   }
 
   setUnread(folderId: number, unread: number): void {
@@ -911,12 +912,25 @@ export class Store {
       m.has_attachments, f.account_id`
     const from = () => `FROM messages m JOIN folders f ON f.id = m.folder_id WHERE ${where.join(' AND ')}`
     if (threads && !search.trim() && !keyword && !starred && !unread) {
+      // Your own answers belong to the conversation too. Not in Trash and the like, nor where Gmail lists them anyway.
+      const use = view === 'inbox' ? '\\Inbox' : this.folder(view)?.specialUse ?? null
+      const answers = use === null || use === '\\Inbox' || use === '\\Archive'
+      const here = where[0]
+      const all = `FROM messages m JOIN folders f ON f.id = m.folder_id
+        WHERE (${here}${answers ? " OR f.special_use = '\\Sent'" : ''}) AND coalesce(m.thread, -m.id) IN`
       const latest = this.all(
-        `SELECT coalesce(m.thread, -m.id) AS thread ${from()} GROUP BY 1 ORDER BY max(m.date) DESC, max(m.id) DESC LIMIT ?`,
-        ...params, limit + 1).map((r) => r.thread)
-      where.push('coalesce(m.thread, -m.id) IN (SELECT value FROM json_each(?))')
-      const rows = this.all(`${select} ${from()} ORDER BY m.date DESC, m.id DESC`, ...params, JSON.stringify(latest.slice(0, limit)))
-      return { messages: rows.map(toSummary), more: latest.length > limit }
+        `SELECT coalesce(m.thread, -m.id) AS thread ${all} (SELECT coalesce(m.thread, -m.id) ${from()})
+         GROUP BY 1 ORDER BY max(m.date) DESC, max(m.id) DESC LIMIT ?`,
+        ...params, ...params, limit + 1).map((r) => r.thread)
+      const rows = this.all(`${select}, m.message_id, NOT (${here}) AS from_sent ${all} (SELECT value FROM json_each(?)) ORDER BY m.date DESC, m.id DESC`,
+        ...params, ...params, JSON.stringify(latest.slice(0, limit)))
+      // Mail you also sent to yourself is there already.
+      const received = new Set(rows.filter((r) => !r.from_sent).map((r) => r.message_id))
+      return {
+        messages: rows.filter((r) => !r.from_sent || !r.message_id || !received.has(r.message_id))
+          .map((r) => (r.from_sent ? { ...toSummary(r), fromSent: true as const } : toSummary(r))),
+        more: latest.length > limit
+      }
     }
     const rows = this.all(`${select} ${from()} ORDER BY m.date DESC, m.id DESC LIMIT ?`, ...params, limit + 1)
     return { messages: rows.slice(0, limit).map(toSummary), more: rows.length > limit }

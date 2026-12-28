@@ -141,7 +141,7 @@ export class Mail {
 
   private syncFolder(folder: Folder): Promise<void> {
     return this.once(`folder:${folder.id}`, async () => {
-      await this.holder(folder).syncFolder(this.store, folder.id, folder.path)
+      while (await this.holder(folder).syncFolder(this.store, folder.id, folder.path)) this.changed()
       this.changed()
     })
   }
@@ -162,6 +162,10 @@ export class Mail {
         this.store.replaceFolders(account.id, folders)
         if (account.protocol === 'pop3') this.store.localSent(account.id)
         const inbox = this.store.inbox(account.id)
+        // Answers sent from other devices belong to the conversations in the inbox. A problem there is shown when Sent is opened.
+        const sent = this.store.folders().find((f) => f.accountId === account.id && f.specialUse === '\\Sent' && f.selectable && !f.local)
+        if (sent) await this.syncFolder(sent).catch(() => {})
+        // Last, as the connection stays there and hears of new mail.
         if (inbox) await this.syncFolder(inbox)
         setStatus({ syncing: false, error: null })
       } catch (error) {
@@ -586,7 +590,7 @@ export class Mail {
   setPreferences(id: number, change: Partial<Preferences>): void {
     const account = this.store.account(id)
     if (!account) throw new Error('This account was removed.')
-    const next: Preferences = { name: account.name, outgoing: account.outgoing, ...account.own, ...change }
+    const next: Preferences = { name: account.name, outgoing: account.outgoing, countUnread: account.countUnread, ...account.own, ...change }
     next.name = next.name.trim()
     if (!next.name) throw new Error('Enter a name for this account.')
     if (next.checkSeconds !== null) requireInterval(next.checkSeconds)

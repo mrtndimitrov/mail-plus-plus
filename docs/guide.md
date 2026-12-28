@@ -90,14 +90,21 @@ that a server doesn't accept are kept on this computer only. Gmail's website doe
 An open message has its own **Delete** and **Mark as spam** buttons. Marking as spam moves it to the account's Junk
 folder, where the button becomes **Not spam** and moves it back to the inbox. Accounts without a Junk folder don't have it.
 
+Deleting or moving the open message opens the next one down the list, or the one above at the end.
+
 Deleting moves mail to the account's Trash. Mail that is already there, or in an account without a Trash, is
 deleted from the server for good, after a confirmation. "Important" is the standard IMAP flag, a star in Gmail.
 
 POP3 accounts show only the inbox, and what was sent from this app. They have no Trash, so deleting there is always permanent, and which messages
 are read, important or tagged is remembered on this computer only. A message removed from the server also disappears here.
 
+The newest 1000 messages of a folder are downloaded when it is first opened (the inbox and Sent right away), and
+**Load older messages** gets 100 more at a time. An account's settings can leave its inbox out of the total unread count,
+which is shown beside **All inboxes** and on the app's icon.
+
 Replies are grouped by the ids in their `References` and `In-Reply-To` headers, per account and within the folder
-being shown, so your own answers in Sent are not part of a conversation in the inbox.
+being shown. Your own answers are listed there too, as "You", in the inbox, Archive and folders you made. They stay in
+Sent: they are only shown beside the mail they belong to, and deleting or moving a closed conversation leaves them alone.
 
 ## Rules
 
