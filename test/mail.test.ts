@@ -190,7 +190,7 @@ test('choices made before there were defaults are kept', () => {
   }
   first.close()
   const db = new DatabaseSync(file)
-  db.exec(`DROP TABLE rule_queue; DROP TABLE rule_log; DROP TABLE rules; ALTER TABLE accounts DROP COLUMN ai_rules; ALTER TABLE folders DROP COLUMN last_uid; ALTER TABLE accounts DROP COLUMN own_show_images; ALTER TABLE accounts DROP COLUMN own_show_images_in_junk;
+  db.exec(`DROP TABLE rule_queue; DROP TABLE rule_log; DROP TABLE rules; ALTER TABLE accounts DROP COLUMN ai_rules; ALTER TABLE folders DROP COLUMN last_uid; ALTER TABLE folders DROP COLUMN local; DROP TABLE local_mail; ALTER TABLE accounts DROP COLUMN own_show_images; ALTER TABLE accounts DROP COLUMN own_show_images_in_junk;
     ALTER TABLE accounts DROP COLUMN own_check_seconds; ALTER TABLE accounts DROP COLUMN own_summaries; DROP TABLE ai; DROP TABLE summaries; DROP TABLE defaults; DROP TABLE tags; DROP TABLE local_tags; DROP TABLE contacts; DROP TABLE shared_contacts; DROP TABLE drafts; ALTER TABLE accounts DROP COLUMN position; DROP TABLE remembered; ALTER TABLE accounts DROP COLUMN outgoing_json; ALTER TABLE messages DROP COLUMN reply_json; ALTER TABLE messages DROP COLUMN keywords;
     ALTER TABLE accounts ADD COLUMN show_images INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE accounts ADD COLUMN show_images_in_junk INTEGER NOT NULL DEFAULT 0;

@@ -329,7 +329,7 @@ function Composer({ kind, state, source, draft }: { kind: ComposeKind; state: Ma
             onChange={(value) => edit(setExtra)({ ...extra, [name]: value })} onRemove={() => removeExtra(name)} />
         ))}
         <label><span>Subject</span><input value={subject} onChange={(e) => edit(setSubject)(e.target.value)} /></label>
-        {account.protocol === 'pop3' && <p className="step-note">This account has no Sent folder. To keep a copy, add your own address under Bcc.</p>}
+        {account.protocol === 'pop3' && <p className="step-note">A copy will be kept only on this computer, as POP3 can't save it on the mail server.</p>}
       </fieldset>
       {withAi && <AiBar messageId={source!.message.id} disabled={sending} onWriting={setWriting}
         read={() => answerBlock().innerText} html={() => answerBlock().innerHTML}

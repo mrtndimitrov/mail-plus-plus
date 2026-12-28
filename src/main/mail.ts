@@ -9,6 +9,7 @@ import { discoverOutgoing } from './discover.ts'
 import { describeError, describeSendError } from './errors.ts'
 import type { Google } from './google.ts'
 import { ImapConnection } from './imap.ts'
+import { type FolderAccess, LocalFolders } from './local.ts'
 import { Pop3Connection } from './pop3.ts'
 import { buildLetter, deliver, isAddress, readRecipients } from './smtp.ts'
 import { resolveTags } from './tags.ts'
@@ -56,12 +57,14 @@ export class Mail {
   private checked = new Map<number, number>()
   private running = new Map<string, Promise<void>>()
   private store: Store
+  private local: LocalFolders
   private vault: PasswordVault
   private changed: () => void
   private google: Google | null
 
   constructor(store: Store, vault: PasswordVault, changed: () => void, google: Google | null = null) {
     this.store = store
+    this.local = new LocalFolders(store)
     this.vault = vault
     this.changed = changed
     this.google = google
@@ -94,6 +97,11 @@ export class Mail {
       this.connections.set(accountId, connection)
     }
     return connection
+  }
+
+  /** What holds the mail of a folder: the mail server, or this computer. */
+  private holder({ accountId, local }: { accountId: number; local: boolean }): FolderAccess {
+    return local ? this.local : this.connection(accountId)
   }
 
   private credentials(account: Account): Credentials {
@@ -133,7 +141,7 @@ export class Mail {
 
   private syncFolder(folder: Folder): Promise<void> {
     return this.once(`folder:${folder.id}`, async () => {
-      await this.connection(folder.accountId).syncFolder(this.store, folder.id, folder.path)
+      await this.holder(folder).syncFolder(this.store, folder.id, folder.path)
       this.changed()
     })
   }
@@ -152,6 +160,7 @@ export class Mail {
         const folders = await connection().listFolders()
         if (!this.store.account(account.id)) return
         this.store.replaceFolders(account.id, folders)
+        if (account.protocol === 'pop3') this.store.localSent(account.id)
         const inbox = this.store.inbox(account.id)
         if (inbox) await this.syncFolder(inbox)
         setStatus({ syncing: false, error: null })
@@ -191,7 +200,7 @@ export class Mail {
   /** Marks what it can: an account that fails keeps its unread mail and is reported at the end. */
   async markAllRead(view: View): Promise<void> {
     const results = await Promise.allSettled(this.foldersIn(view).filter((f) => f.unread > 0).map(async (f) => {
-      await this.explain(f.accountId, () => this.connection(f.accountId).markAllSeen(f.path))
+      await this.explain(f.accountId, () => this.holder(f).markAllSeen(f.path))
       this.store.markAllSeen(f.id)
     }))
     this.changed()
@@ -202,7 +211,7 @@ export class Mail {
   async loadOlder(view: View): Promise<boolean> {
     const folders = this.foldersIn(view)
     const results = await Promise.allSettled(folders.map((f) =>
-      this.explain(f.accountId, () => this.connection(f.accountId).loadOlder(this.store, f.id, f.path))))
+      this.explain(f.accountId, () => this.holder(f).loadOlder(this.store, f.id, f.path))))
     this.changed()
     const failed = results.find((r) => r.status === 'rejected')
     if (failed && results.every((r) => r.status === 'rejected')) throw failed.reason
@@ -213,7 +222,7 @@ export class Mail {
     const cached = this.store.message(id)
     if (cached) return cached
     const at = this.locate(id)
-    const source = await this.explain(at.accountId, () => this.connection(at.accountId).fetchSource(at))
+    const source = await this.explain(at.accountId, () => this.holder(at).fetchSource(at))
     this.store.saveBody(id, await parseBody(source))
     const message = this.store.message(id)
     if (!message) throw new Error('This message was deleted.')
@@ -254,7 +263,7 @@ export class Mail {
   /** Shows at once, and is undone where the server doesn't accept it. `here` returns the ids it changed. */
   private async mark(
     ids: number[], on: boolean, here: (ids: number[], on: boolean) => number[],
-    there: (connection: MailConnection, messages: MessageLocation[]) => Promise<void>
+    there: (connection: FolderAccess, messages: MessageLocation[]) => Promise<void>
   ): Promise<void> {
     const changing = here(ids, on)
     if (changing.length === 0) return
@@ -262,7 +271,7 @@ export class Mail {
     await this.perFolder(changing, async (folder, messages) => {
       let result = on
       try {
-        await there(this.connection(folder.accountId), messages)
+        await there(this.holder(folder), messages)
       } catch (error) {
         result = !on
         throw error
@@ -278,7 +287,7 @@ export class Mail {
     await this.perFolder(ids, async (folder, messages) => {
       const trash = trashFor(folders, folder.id)
       if (!trash && !permanently) throw new Error('These messages can only be deleted permanently. Try again to confirm it.')
-      const connection = this.connection(folder.accountId)
+      const connection = this.holder(folder)
       await this.takeOut(folder, messages, () => (trash ? connection.move(messages, trash.path) : connection.delete(messages)))
     })
   }
@@ -287,6 +296,7 @@ export class Mail {
   async moveMessages(ids: number[], folderId: number): Promise<void> {
     const target = this.store.folder(folderId)
     if (!target?.selectable) throw new Error('This folder no longer exists.')
+    if (target.local) throw new Error("Mail can't be moved to a folder that is kept only on this computer.")
     const moving = this.store.locations(ids).filter((m) => m.folderId !== folderId)
     if (moving.some((m) => m.accountId !== target.accountId)) {
       throw new Error('Messages can only be moved to a folder of their own account.')
@@ -295,7 +305,7 @@ export class Mail {
     if (target.specialUse === '\\Inbox') this.store.keepFromRules(moving.map((m) => m.id), folderId)
     try {
       await this.perFolder(moving.map((m) => m.id), (folder, messages) =>
-        this.takeOut(folder, messages, () => this.connection(folder.accountId).move(messages, target.path)))
+        this.takeOut(folder, messages, () => this.holder(folder).move(messages, target.path)))
     } finally {
       // Shows them there. Moved messages get new numbers, so they have to be looked up.
       if (moving.length > 0) this.syncFolder(target).catch(() => {})
@@ -317,14 +327,14 @@ export class Mail {
 
   async attachment(messageId: number, index: number): Promise<Buffer> {
     const at = this.locate(messageId)
-    return parseAttachment(await this.explain(at.accountId, () => this.connection(at.accountId).fetchSource(at)), index)
+    return parseAttachment(await this.explain(at.accountId, () => this.holder(at).fetchSource(at)), index)
   }
 
   async replySource(id: number): Promise<ReplySource> {
     let headers = this.store.replyHeaders(id)
     if (!headers) {
       const at = this.locate(id)
-      const source = await this.explain(at.accountId, () => this.connection(at.accountId).fetchSource(at))
+      const source = await this.explain(at.accountId, () => this.holder(at).fetchSource(at))
       this.store.saveBody(id, await parseBody(source))
       headers = this.store.replyHeaders(id)
     }
@@ -388,7 +398,7 @@ export class Mail {
       return draft
     }
     const at = this.locate(messageId)
-    const source = await this.explain(at.accountId, () => this.connection(at.accountId).fetchSource(at))
+    const source = await this.explain(at.accountId, () => this.holder(at).fetchSource(at))
     return { id, replaces: messageId, message: await parseDraft(source, at.accountId) }
   }
 
@@ -451,7 +461,7 @@ export class Mail {
     const [at] = this.store.locations(messageId === null ? [] : [messageId])
     const folder = at && this.store.folder(at.folderId)
     if (folder?.specialUse !== '\\Drafts') return
-    await this.explain(folder.accountId, () => this.takeOut(folder, [at!], () => this.connection(folder.accountId).delete([at!])))
+    await this.explain(folder.accountId, () => this.takeOut(folder, [at!], () => this.holder(folder).delete([at!])))
   }
 
   orderAccounts(ids: number[]): void {
@@ -491,9 +501,12 @@ export class Mail {
   }
 
   private async keepCopy(account: Account, server: OutgoingServer, copy: Buffer): Promise<void> {
-    // POP3 has no Sent folder.
-    if (account.protocol === 'pop3') return
-    const folder = this.store.folders().find((f) => f.accountId === account.id && f.specialUse === '\\Sent' && f.selectable)
+    // POP3 gives no access to the Sent folder, so the copy stays here.
+    if (account.protocol === 'pop3') {
+      await this.local.add(this.store.localSent(account.id).id, copy)
+      return this.changed()
+    }
+    const folder = this.store.folders().find((f) => f.accountId === account.id && f.specialUse === '\\Sent' && f.selectable && !f.local)
     if (!folder) throw new Error('This account has none.')
     // Gmail does this itself.
     if (server.host.toLowerCase() !== 'smtp.gmail.com') await this.connection(account.id).append(folder.path, copy, ['\\Seen'])

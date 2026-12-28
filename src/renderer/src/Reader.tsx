@@ -4,6 +4,7 @@ import type { Account, Address, Folder, MessageDetail, Tag, TagRule } from '../.
 import { displayName, fileSize, fullAddress, fullDate, isDraft } from './format.ts'
 import { Icon } from './Icon.tsx'
 import { MessageBody } from './MessageBody.tsx'
+import type { Action } from './MessageMenu.tsx'
 import { Stamp } from './Stamp.tsx'
 import { SummaryPanel, useSummary } from './Summary.tsx'
 import { TagChips, tagsOn } from './Tags.tsx'
@@ -18,13 +19,14 @@ interface Props {
   /** Read state from the list, which is newer than the loaded message. */
   seen: boolean | undefined
   onCompose(kind: ComposeKind): void
+  onAction(action: Action, message: MessageDetail): void
   onError(message: string): void
   onSettings(): void
   /** This draft was replaced by a newer one, or sent. */
   onGone(): void
 }
 
-export function Reader({ id, accounts, folders, tags, revision, seen, onCompose, onError, onSettings, onGone }: Props) {
+export function Reader({ id, accounts, folders, tags, revision, seen, onCompose, onAction, onError, onSettings, onGone }: Props) {
   const [message, setMessage] = useState<MessageDetail | null>(null)
   const [keywords, setKeywords] = useState<string[]>([])
   const [tagRules, setTagRules] = useState<TagRule[]>([])
@@ -73,7 +75,11 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
   if (!message) return <p className="reader-note" role="status">Loading message…</p>
 
   const account = accounts.find((a) => a.id === message.accountId)
-  const junk = folders.find((f) => f.id === message.folderId)?.specialUse === '\\Junk'
+  const folder = folders.find((f) => f.id === message.folderId)
+  const junk = folder?.specialUse === '\\Junk'
+  // Mail servers learn from what is moved into and out of Junk. POP3 accounts and some servers have no such folder.
+  const spamTarget = draft || folder?.specialUse === '\\Sent' ? undefined
+    : folders.find((f) => f.accountId === message.accountId && f.specialUse === (junk ? '\\Inbox' : '\\Junk') && f.selectable)
   const summaries = !draft && (account?.ai ?? 'off') !== 'off'
   const others = replyRecipients(message, [], account?.email ?? '', true).cc.length > 0
   const isSeen = seen ?? message.seen
@@ -101,6 +107,12 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
             {summaries && <button disabled={!!summary.progress} onClick={summary.show}><Icon name="spark" />Summarize</button>}
             {summaries && <button title="Opens a reply written by AI, which you can change before sending" onClick={() => window.mail.aiReply(id).catch((e: Error) => onError(e.message))}><Icon name="spark" />AI reply</button>}
             </>}
+            {spamTarget && (
+              <button title={junk ? 'Moves it back to the inbox' : 'Moves it to the Junk folder'} onClick={() => onAction({ moveTo: spamTarget.id }, message)}>
+                <Icon name={junk ? 'inbox' : 'junk'} />{junk ? 'Not spam' : 'Mark as spam'}
+              </button>
+            )}
+            <button onClick={() => onAction('delete', message)}><Icon name="trash" />Delete</button>
           </div>
         </div>
         {account && <Stamp account={account} large />}

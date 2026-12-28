@@ -146,7 +146,10 @@ const MIGRATIONS = [
    CREATE INDEX rule_log_by_message ON rule_log (message)`,
   'ALTER TABLE rule_log ADD COLUMN moved_json TEXT',
   `ALTER TABLE rules ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
-   UPDATE rules SET position = id`
+   UPDATE rules SET position = id`,
+  // Folders that no mail server has. Their messages exist only here, complete.
+  `ALTER TABLE folders ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE local_mail (message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, source BLOB NOT NULL)`
 ]
 
 export interface FolderInput {
@@ -216,6 +219,8 @@ export interface MessageLocation {
   id: number
   accountId: number
   folderId: number
+  /** Whether the folder exists only on this computer. */
+  local: boolean
   path: string
   /** The numbering of the folder that `uid` belongs to. */
   uidValidity: string | null
@@ -261,7 +266,7 @@ const toAccount = (r: Row): Account => ({
 
 const toFolder = (r: Row): Folder => ({
   id: r.id, accountId: r.account_id, path: r.path, name: r.name, depth: r.depth,
-  specialUse: r.special_use, selectable: !!r.selectable, unread: r.unread
+  specialUse: r.special_use, selectable: !!r.selectable, unread: r.unread, local: !!r.local
 })
 
 const toSummary = (r: Row): MessageSummary => ({
@@ -363,9 +368,9 @@ export class Store {
         'UPDATE accounts SET name=?, email=?, protocol=?, host=?, port=?, security=?, username=?, password=?, auth=? WHERE id=?',
         input.name, input.email, input.protocol, input.host, input.port, input.security, input.username, password, auth ?? old.auth, id
       )
-      // A different mailbox: nothing cached applies to it.
+      // A different mailbox: nothing cached applies to it. Mail that is only here has no other copy, so it stays.
       if (old.protocol !== input.protocol || old.host !== input.host || old.username !== input.username) {
-        this.run('DELETE FROM folders WHERE account_id = ?', id)
+        this.run('DELETE FROM folders WHERE account_id = ? AND local = 0', id)
         this.run('UPDATE accounts SET outgoing_json = NULL WHERE id = ?', id)
       }
     })
@@ -729,7 +734,7 @@ export class Store {
     this.transaction(() => {
       const keep = new Set(folders.map((f) => f.path))
       const unread = new Map<string, number>()
-      for (const row of this.all('SELECT id, path, unread FROM folders WHERE account_id = ?', accountId)) {
+      for (const row of this.all('SELECT id, path, unread FROM folders WHERE account_id = ? AND local = 0', accountId)) {
         unread.set(row.path, row.unread)
         if (!keep.has(row.path)) this.run('DELETE FROM folders WHERE id = ?', row.id)
       }
@@ -743,6 +748,27 @@ export class Store {
         )
       }
     })
+  }
+
+  /** The account's folder for sent mail on this computer, made when it is first needed. It is listed last. */
+  localSent(accountId: number): Folder {
+    this.run(`INSERT OR IGNORE INTO folders (account_id, path, name, depth, special_use, selectable, position, local)
+      VALUES (?, 'local:Sent', 'Sent', 0, '\\Sent', 1, 1000000, 1)`, accountId)
+    return toFolder(this.get('SELECT * FROM folders WHERE account_id = ? AND local = 1', accountId)!)
+  }
+
+  /** Adds a message to a local folder, which numbers it. */
+  addLocal(folderId: number, message: MessageInput, source: Uint8Array): void {
+    this.transaction(() => {
+      const uid = (this.uids(folderId).at(-1) ?? 0) + 1
+      this.saveMessages(folderId, [{ ...message, uid }])
+      this.run('INSERT INTO local_mail (message_id, source) SELECT id, ? FROM messages WHERE folder_id = ? AND uid = ?', source, folderId, uid)
+    })
+  }
+
+  localSource(messageId: number): Buffer | undefined {
+    const row = this.get('SELECT source FROM local_mail WHERE message_id = ?', messageId)
+    return row && Buffer.from(row.source)
   }
 
   /** Unread messages in the inboxes of all accounts. */
@@ -903,10 +929,10 @@ export class Store {
   /** Leaves out messages that are gone. */
   locations(ids: number[]): MessageLocation[] {
     return this.all(
-      `SELECT m.id, f.account_id, m.folder_id, f.path, f.uid_validity, m.uid, m.uidl
+      `SELECT m.id, f.account_id, m.folder_id, f.local, f.path, f.uid_validity, m.uid, m.uidl
        FROM messages m JOIN folders f ON f.id = m.folder_id WHERE m.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)
     ).map((r) => ({
-      id: r.id, accountId: r.account_id, folderId: r.folder_id, path: r.path, uidValidity: r.uid_validity, uid: r.uid, uidl: r.uidl
+      id: r.id, accountId: r.account_id, folderId: r.folder_id, local: !!r.local, path: r.path, uidValidity: r.uid_validity, uid: r.uid, uidl: r.uidl
     }))
   }
 

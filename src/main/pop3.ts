@@ -194,7 +194,7 @@ const addresses = (field?: AddressObject | AddressObject[]): Address[] =>
     .flatMap((a) => a.group ?? [a])
     .map((a) => ({ name: a.name ?? '', address: a.address ?? '' }))
 
-async function toMessage(uid: number, uidl: string, source: Buffer): Promise<MessageInput> {
+export async function toMessage(uid: number, uidl: string | undefined, source: Buffer): Promise<MessageInput> {
   const mail = await simpleParser(source)
   // Each server that passed the message on added a line ending in "; <date>", the latest first.
   const received = /^received:[^;]*;\s*(.+)$/is.exec(mail.headerLines.find((h) => h.key === 'received')?.line ?? '')?.[1]

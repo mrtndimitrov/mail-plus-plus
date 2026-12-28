@@ -23,8 +23,8 @@ export function useAi() {
 type AiState = ReturnType<typeof useAi>
 
 /** The settings of the chosen service. All accounts that use it share them. */
-export function ServiceFields({ method, ai: { setup, change, onSetup, onChange } }: { method: AiMethod; ai: AiState }) {
-  return setup && change && <Service key={method} method={method} setup={setup} change={change} onSetup={onSetup} onChange={onChange} />
+export function ServiceFields({ method, open, ai: { setup, change, onSetup, onChange } }: { method: AiMethod; open: boolean; ai: AiState }) {
+  return setup && change && <Service key={method} open={open} method={method} setup={setup} change={change} onSetup={onSetup} onChange={onChange} />
 }
 
 /** How summaries and replies are written, whichever service does it. */
@@ -86,6 +86,8 @@ function PromptField({ label, note, value, standard, onChange }: PromptProps) {
 
 interface ServiceProps {
   method: AiMethod
+  /** Whether it starts open, as for a service that was just picked. */
+  open: boolean
   setup: AiSetup
   change: AiChange
   /** After signing in or out, which takes effect without saving. */
@@ -93,7 +95,7 @@ interface ServiceProps {
   onChange(change: AiChange): void
 }
 
-function Service({ method, setup, change, onSetup, onChange }: ServiceProps) {
+function Service({ method, open, setup, change, onSetup, onChange }: ServiceProps) {
   const { settings, keys } = change
   const [check, setCheck] = useState<AiCheck | null>(null)
   const [checking, setChecking] = useState(false)
@@ -183,7 +185,12 @@ function Service({ method, setup, change, onSetup, onChange }: ServiceProps) {
     </div>
   )
 
+  // Seen while closed too, as nothing works until it is solved.
+  const problem = !usable ? 'Not set up yet' : check && !check.good ? 'Not working' : null
+
   return (
+    <details className="group" open={open}>
+    <summary>{METHOD_NAMES[method]} settings{problem && <span className="service-problem">{problem}</span>}</summary>
     <div className="service">
       {method === 'chatgpt' && <>
         <label>Pay with
@@ -244,5 +251,6 @@ function Service({ method, setup, change, onSetup, onChange }: ServiceProps) {
         {signIn.note && check && !check.good && ` ${check.text}`}
       </p>
     </div>
+    </details>
   )
 }

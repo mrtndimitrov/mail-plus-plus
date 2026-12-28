@@ -102,7 +102,7 @@ export function AddAccount({ onDone, onCancel, onImport }: Props) {
           {hint && <small>{hint}</small>}
         </label>
         {server.protocol === 'pop3' && (
-          <p className="step-note">This account uses POP3, so you will see its inbox but no other folders. Your mail stays on the server.</p>
+          <p className="step-note">This account uses POP3, so you will see its inbox but no other folders from the server. Mail you send from this app is kept on this computer.</p>
         )}
         <details open={!server.found}>
           <summary>{server.found ? `Server found: ${server.host}` : 'Check the server settings'}</summary>

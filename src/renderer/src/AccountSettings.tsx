@@ -3,7 +3,7 @@ import { AI_METHODS, type Account, type AccountInput, type Defaults, type Outgoi
 import { METHOD_NAMES, ServiceFields, useAi } from './AiSettings.tsx'
 import { OutgoingFields, ServerFields } from './ServerFields.tsx'
 
-export function AccountSettings({ account, defaults, onClose }: { account: Account; defaults: Defaults; onClose(): void }) {
+export function AccountSettings({ account, localMail, defaults, onClose }: { account: Account; /** It has mail that is only on this computer. */ localMail: boolean; defaults: Defaults; onClose(): void }) {
   const [form, setForm] = useState<AccountInput>({
     name: account.name, email: account.email, password: '',
     protocol: account.protocol, host: account.host, port: account.port, security: account.security, username: account.username
@@ -84,7 +84,7 @@ export function AccountSettings({ account, defaults, onClose }: { account: Accou
           </select>
           {ownService && <small>The settings below are shared by all accounts that use {METHOD_NAMES[ownService]}.</small>}
         </label>
-        {ownService && <ServiceFields method={ownService} ai={ai} />}
+        {ownService && <ServiceFields method={ownService} open={ownService !== account.own.ai} ai={ai} />}
         {google ? (
           <div className="google-account">
             <p className="step-note">{account.email} uses Google sign-in.</p>
@@ -104,7 +104,7 @@ export function AccountSettings({ account, defaults, onClose }: { account: Accou
       {error && <p className="form-error" role="alert">{error}</p>}
       {confirming ? (
         <div className="confirm" role="alert">
-          <p>Remove {account.email} from this computer? Your mail stays on the server.</p>
+          <p>Remove {account.email} from this computer? {localMail ? 'Your mail on the server stays there, but the sent mail that is kept only on this computer will be deleted.' : 'Your mail stays on the server.'}</p>
           <button type="button" className="danger" onClick={remove}>Remove account</button>
           <button type="button" onClick={() => setConfirming(false)}>Keep account</button>
         </div>

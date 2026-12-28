@@ -127,15 +127,42 @@ test('trouble after sending is reported without failing, so nothing is sent twic
   assert.equal(smtp.deliveries.length, 2)
 })
 
-test('POP3 accounts send too, without a copy', async () => {
+test('POP3 accounts keep what they send on this computer only', async () => {
   const [pop, smtp] = [await startPop3('vera', [raw(1)]), await startSmtp('vera')]
   cleanup.push(pop.stop, smtp.stop)
   const { mail, add } = client()
   await add('pop3', 'vera', pop.port)
   const { id } = mail.state().accounts[0]!
   mail.setPreferences(id, { outgoing: { host: '127.0.0.1', port: smtp.port, security: 'none' } })
-  assert.deepEqual(await mail.send({ accountId: id, to: 'a@example.com', cc: '', bcc: '', replyTo: '', subject: '', html: 'x', text: 'x', attachments: [], inReplyTo: null, references: [] }), [])
-  assert.equal(smtp.deliveries.length, 1)
+  const sent = () => mail.state().folders.find((f) => f.specialUse === '\\Sent')!
+  const send = (subject: string) => mail.send({ accountId: id, to: 'a@example.com', cc: '', bcc: 'b@example.com', replyTo: '', subject, html: '<p>Здравей</p>', text: 'Здравей', attachments: [{ filename: 'a.txt', content: Buffer.from('file') }], inReplyTo: null, references: [] })
+  assert.deepEqual([sent().local, await send('One'), await send('Two'), smtp.deliveries.length], [true, [], [], 2])
+  const list = () => mail.messages({ view: sent().id, search: '', limit: 10 }).messages
+  await mail.syncAll()
+  await mail.sync(sent().id)
+  assert.deepEqual(list().map((m) => [m.subject, m.seen, m.hasAttachments]).sort(), [['One', true, true], ['Two', true, true]])
+  assert.equal(await mail.loadOlder(sent().id), false)
+
+  // Everything works without the server, as this is the only copy.
+  await pop.stop()
+  const [first, second] = list()
+  assert.match((await mail.message(first!.id)).html!, /Здравей/)
+  assert.equal((await mail.attachment(first!.id, 0)).toString(), 'file')
+  await mail.setFlag([first!.id], 'flagged', true)
+  await assert.rejects(mail.moveMessages([mail.messages({ view: 'inbox', search: '', limit: 1 }).messages[0]!.id], sent().id), /only on this computer/)
+  await assert.rejects(mail.deleteMessages([second!.id], false), /only be deleted permanently/)
+  await mail.deleteMessages([second!.id], true)
+  assert.deepEqual(list().map((m) => [m.id, m.flagged]), [[first!.id, true]])
+
+  // Another server, with a Sent folder of its own, must not cost the only copy.
+  const imap = await startServer('vera', [raw(5)], [raw(6)])
+  cleanup.push(imap.stop)
+  await mail.updateAccount(id, { protocol: 'imap', name: 'Vera', email: 'vera@example.com', username: 'vera', password: '', host: '127.0.0.1', port: imap.port, security: 'none' })
+  await mail.syncAll()
+  assert.deepEqual(mail.state().folders.filter((f) => f.specialUse === '\\Sent').map((f) => f.local), [false, true])
+  const kept = mail.state().folders.find((f) => f.local)!
+  assert.equal((await mail.message(mail.messages({ view: kept.id, search: '', limit: 10 }).messages[0]!.id)).subject, first!.subject)
+  await assert.rejects(mail.deleteMessages([first!.id], false), /only be deleted permanently/, 'the Trash on the server cannot take it')
 })
 
 test('recipients, subjects and mailto links are read and written as people do', () => {

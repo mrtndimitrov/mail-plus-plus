@@ -87,7 +87,8 @@ function AccountSection({ account, state, view, onView, onEdit, movable, onKeyDo
 
   const row = (f: Folder) => (
     <FolderButton key={f.id} icon={folderIcon(f)} name={folderName(f)} unread={f.unread}
-      depth={isSpecial(f) ? 0 : f.depth} active={view === f.id} disabled={!f.selectable} onClick={() => onView(f.id)} />
+      depth={isSpecial(f) ? 0 : f.depth} active={view === f.id} disabled={!f.selectable} onClick={() => onView(f.id)}
+      title={f.local ? 'Mail sent from this app. It is kept only on this computer, not on the mail server.' : undefined} />
   )
 
   return (
@@ -141,12 +142,13 @@ interface FolderButtonProps {
   depth: number
   active: boolean
   disabled?: boolean
+  title?: string
   onClick(): void
 }
 
-function FolderButton({ icon, name, unread, depth, active, disabled, onClick }: FolderButtonProps) {
+function FolderButton({ icon, name, unread, depth, active, disabled, title, onClick }: FolderButtonProps) {
   return (
-    <button className="folder" aria-current={active || undefined} disabled={disabled} onClick={onClick}
+    <button className="folder" aria-current={active || undefined} disabled={disabled} title={title} onClick={onClick}
       style={{ paddingInlineStart: 12 + depth * 16 }}>
       <Icon name={icon} />
       <span className="folder-name">{name}</span>

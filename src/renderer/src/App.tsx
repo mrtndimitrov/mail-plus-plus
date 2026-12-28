@@ -242,13 +242,13 @@ export function App() {
         grouped={page.threads && !page.search.trim() && !page.keyword && !page.starred && !page.unreadOnly} starred={starred} onToggleStarred={() => setStarred(!starred)}
         unreadOnly={unreadOnly} onToggleUnread={() => { opened.current = []; setUnreadOnly(!unreadOnly) }} newestAtBottom={!!newestAtBottom[page.view]} onToggleSort={toggleSort}
         selected={selected} search={search} busy={busy} unread={unread} markingRead={markingRead} onMarkAllRead={markAllRead} loadingOlder={loadingOlder}
-        canLoadOlder={page.more || (!reachedEnd && (page.messages.length > 0 || search !== '' || keyword !== null || starred || unreadOnly))}
+        canLoadOlder={page.more || (!reachedEnd && !folder?.local && (page.messages.length > 0 || search !== '' || keyword !== null || starred || unreadOnly))}
         onSearch={setSearch} onSelect={(id) => { if (unreadOnly) opened.current.push(id); setSelected(id) }} onRefresh={() => { setError(null); void refresh(view) }} onOlder={loadOlder} />
       <Splitter label="Width of the message list" variable="--list-width" min={240} readerMin={320} />
       <main className="reader">
         {selected === null
           ? <p className="reader-note">Select a message to read it.</p>
-          : <Reader key={selected} id={selected} accounts={state.accounts} folders={state.folders} tags={state.tags} revision={revision} onCompose={(kind) => compose(kind, selected)} onGone={() => setSelected(null)} onError={setError} onSettings={() => setEditing('defaults')}
+          : <Reader key={selected} id={selected} accounts={state.accounts} folders={state.folders} tags={state.tags} revision={revision} onCompose={(kind) => compose(kind, selected)} onAction={(action, message) => act(action, [message])} onGone={() => setSelected(null)} onError={setError} onSettings={() => setEditing('defaults')}
               seen={messages.find((m) => m.id === selected)?.seen} />}
       </main>
       {error && (
@@ -258,7 +258,7 @@ export function App() {
       )}
       {confirming && (
         <Modal onClose={() => setConfirming(null)}>
-          <DeleteForm total={confirming.messages.length} permanent={confirming.permanent}
+          <DeleteForm local={!!folder?.local} total={confirming.messages.length} permanent={confirming.permanent}
             onDelete={() => remove(confirming.messages, true)} onCancel={() => setConfirming(null)} />
         </Modal>
       )}
@@ -276,19 +276,21 @@ export function App() {
                 ? <Rules accounts={state.accounts} folders={state.folders} tags={state.tags} problems={state.ruleProblems} current={currentAccount} onClose={() => setEditing(null)} />
               : editing === 'contacts'
                 ? <Contacts accounts={state.accounts} current={currentAccount} onClose={() => setEditing(null)} />
-              : <AccountSettings account={editing} defaults={state.defaults} onClose={() => setEditing(null)} />}
+              : <AccountSettings account={editing} localMail={state.folders.some((f) => f.accountId === editing.id && f.local)} defaults={state.defaults} onClose={() => setEditing(null)} />}
         </Modal>
       )}
     </div>
   )
 }
 
-function DeleteForm({ total, permanent, onDelete, onCancel }: { total: number; permanent: number; onDelete(): void; onCancel(): void }) {
+function DeleteForm({ local, total, permanent, onDelete, onCancel }: { local: boolean; total: number; permanent: number; onDelete(): void; onCancel(): void }) {
   return (
     <div className="account-form">
       <h2>{permanent === 1 ? 'Delete 1 message permanently?' : `Delete ${permanent} messages permanently?`}</h2>
       <p>
-        {permanent === 1 ? 'It' : 'They'} will be removed from the mail server too, and can't be brought back.
+        {local
+          ? 'The app has no other copy, on this computer or on the mail server.'
+          : `${permanent === 1 ? 'It' : 'They'} will be removed from the mail server too, and can't be brought back.`}
         {total > permanent && ` The other ${total - permanent} you selected will move to Trash.`}
       </p>
       <footer className="end">

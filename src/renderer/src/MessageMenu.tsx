@@ -29,7 +29,7 @@ function targetsFor(messages: MessageSummary[], folders: Folder[]): Folder[] {
   const { accountId, folderId } = messages[0]!
   const current = messages.every((m) => m.folderId === folderId) ? folderId : undefined
   return folders.filter((f) =>
-    f.accountId === accountId && f.id !== current && !MARKS.includes(f.specialUse ?? '') && isVisible(f, folders))
+    f.accountId === accountId && f.id !== current && !f.local && !MARKS.includes(f.specialUse ?? '') && isVisible(f, folders))
 }
 
 interface Props {
@@ -49,6 +49,7 @@ export function MessageMenu({ messages, accounts, folders, tags, x, y, onAction,
   const oneAccount = messages.every((m) => m.accountId === messages[0]!.accountId)
   // POP3 accounts have no folder besides the inbox.
   const movable = accounts.some((a) => a.protocol === 'imap' && messages.some((m) => m.accountId === a.id))
+    && !messages.some((m) => folders.find((f) => f.id === m.folderId)?.local)
   const hover = useRef<ReturnType<typeof setTimeout>>(undefined)
   const menu = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)

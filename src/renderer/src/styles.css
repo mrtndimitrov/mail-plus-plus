@@ -201,8 +201,8 @@ button.icon-button { display: grid; padding: 6px; border: 0; background: none; }
 .row-star[aria-pressed='false']:hover { color: var(--text); }
 .row[aria-selected='true'] .row-button:hover { background: var(--page); }
 .row-star[aria-pressed='false'] .icon { fill: none; }
-.row-trash:hover { color: var(--danger); }
-.row-trash { margin-inline-end: -4px; }
+.row-trash:hover, .row-trashAll:hover { color: var(--danger); }
+.row-trash, .row-trashAll { margin-inline-end: -4px; }
 .empty { padding: 28px 18px; color: var(--muted); }
 .older { display: block; margin: 14px auto; }
 
@@ -431,6 +431,8 @@ details[open] > summary, details > .step-note { margin-bottom: 12px; }
 @media (max-width: 720px) { .account-form .trial-picker { grid-template-columns: 1fr 1fr; } }
 .group { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .group > summary { color: var(--text); font-weight: 600; }
+.group > summary > .service-problem { margin-inline-start: 10px; font-weight: 400; }
+.group > .service { padding: 0; border: 0; }
 .group > label { display: block; }
 .group > .server { margin-bottom: 12px; }
 .tag-by { display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 6px; min-width: 0; }

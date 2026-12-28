@@ -266,6 +266,8 @@ export interface Folder {
   specialUse: string | null
   selectable: boolean
   unread: number
+  /** Exists only on this computer, not on the mail server. */
+  local: boolean
 }
 
 /** A colored label. Messages carry its `keyword`, also on IMAP servers, where other programs see it. */

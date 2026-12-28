@@ -26,7 +26,7 @@ export const displayName = (a: Address) => a.name || a.address || 'Unknown sende
 export const fullAddress = (a: Address) => (a.name && a.address ? `${a.name} <${a.address}>` : a.name || a.address)
 
 export const isSpecial = (f: Folder) => !!f.specialUse && f.specialUse in SPECIAL_NAMES
-export const folderName = (f: Folder) => (isSpecial(f) ? SPECIAL_NAMES[f.specialUse!]! : f.name)
+export const folderName = (f: Folder) => (isSpecial(f) ? SPECIAL_NAMES[f.specialUse!]! : f.name) + (f.local ? ' (this computer)' : '')
 
 /** Containers such as "[Gmail]" only matter when they still have ordinary folders inside. */
 export function isVisible(folder: Folder, all: Folder[]): boolean {

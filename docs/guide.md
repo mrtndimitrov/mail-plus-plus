@@ -70,7 +70,8 @@ option for each, and for how often to check for new mail. An account follows the
 
 Writing opens a window of its own (`Compose.tsx`). The outgoing server is found the first time an account sends, and
 can be changed in its settings; it uses the same username and password. A copy goes to the account's Sent folder. POP3
-accounts have none, so they keep no copy.
+gives no access to that, so there the copy goes to **Sent (this computer)**, a folder that exists only in the app's
+database (`src/main/local.ts`). It stays when the account's server is changed, and is deleted with the account.
 
 Each account has its own contacts: the senders of its mail, except Junk, and everyone it writes to. They are suggested
 while typing a recipient and can be edited under **Contacts**. The globe next to a contact
@@ -86,10 +87,13 @@ the sidebar then lists them under **Local drafts**.
 Thunderbird, show the same ones for the standard five. Their names and colors stay on this computer. Tags
 that a server doesn't accept are kept on this computer only. Gmail's website doesn't show tags.
 
+An open message has its own **Delete** and **Mark as spam** buttons. Marking as spam moves it to the account's Junk
+folder, where the button becomes **Not spam** and moves it back to the inbox. Accounts without a Junk folder don't have it.
+
 Deleting moves mail to the account's Trash. Mail that is already there, or in an account without a Trash, is
 deleted from the server for good, after a confirmation. "Important" is the standard IMAP flag, a star in Gmail.
 
-POP3 accounts show only the inbox. They have no Trash, so deleting there is always permanent, and which messages
+POP3 accounts show only the inbox, and what was sent from this app. They have no Trash, so deleting there is always permanent, and which messages
 are read, important or tagged is remembered on this computer only. A message removed from the server also disappears here.
 
 Replies are grouped by the ids in their `References` and `In-Reply-To` headers, per account and within the folder

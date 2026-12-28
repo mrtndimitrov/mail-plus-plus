@@ -41,7 +41,7 @@ test('POP3: shows the inbox beside IMAP accounts, and never deletes from the ser
   await mail.addAccount({ ...input, protocol: 'imap', email: 'boris@example.com', username: 'boris', port: imap.port })
   await mail.syncAll()
   assert.deepEqual(list().map((m) => m.subject), ['Message 3', 'Message 2', 'Message 1'])
-  assert.deepEqual(mail.state().folders.filter((f) => f.accountId === id).map((f) => [f.name, f.specialUse, f.unread]), [['Inbox', '\\Inbox', 2]])
+  assert.deepEqual(mail.state().folders.filter((f) => f.accountId === id).map((f) => [f.name, f.specialUse, f.unread]), [['Inbox', '\\Inbox', 2], ['Sent', '\\Sent', 0]])
   assert.equal(mail.state().status[id]!.error, null)
 
   await mail.message(list()[0]!.id)

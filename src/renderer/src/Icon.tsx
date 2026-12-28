@@ -7,7 +7,9 @@ const PATHS = {
   archive: 'M2 3h12v3H2V3Zm1 3v7h10V6M6.500 8.500h3',
   junk: 'M5.300 2h5.400L14 5.300v5.400L10.700 14H5.300L2 10.700V5.300L5.300 2ZM8 5v3.500M8 11v.1',
   trash: 'M2.500 4h11M6 4V2.500h4V4M4 4l.6 9.500h6.800L12 4',
+  trashAll: 'M1.500 6.500h8M4 6.500V5h3v1.500M2.500 6.500l.5 7.500h5l.5-7.500M6.500 3h8M9 3V1.500h3V3M13.500 3 13 11h-2',
   folder: 'M2 4v9h12V5H7.500L6 3H2v1Z',
+  computer: 'M2 3h12v8H2V3ZM8 11v2.500M5.500 13.500h5',
   clip: 'M12.500 7.500 7.700 12.300a2.800 2.800 0 0 1-4-4l5.200-5.200a1.900 1.900 0 0 1 2.700 2.700L6.500 10.900a.9.9 0 0 1-1.300-1.300l4.500-4.500',
   refresh: 'M13 8a5 5 0 1 1-1.500-3.600L13 6M13 2.500V6H9.500',
   settings: 'M2 4.500h6M12 4.500h2M2 11.500h2M8 11.500h6M10 2.800v3.400M6 9.800v3.400',
@@ -51,4 +53,4 @@ const FOLDER_ICONS: Record<string, IconName> = {
   '\\Inbox': 'inbox', '\\Drafts': 'drafts', '\\Sent': 'sent', '\\Archive': 'archive', '\\Junk': 'junk', '\\Trash': 'trash'
 }
 
-export const folderIcon = (f: Folder): IconName => FOLDER_ICONS[f.specialUse ?? ''] ?? 'folder'
+export const folderIcon = (f: Folder): IconName => f.local ? 'computer' : FOLDER_ICONS[f.specialUse ?? ''] ?? 'folder'

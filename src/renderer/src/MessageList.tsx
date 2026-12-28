@@ -281,7 +281,8 @@ export function MessageList(props: Props) {
         ))}
         {rows.length === 0 && (
           <p className="empty">
-            {unreadOnly && !search && !tag ? `No downloaded messages are ${starred ? 'both unread and marked important' : 'unread'}.`
+            {props.folders.find((f) => f.id === props.view)?.local && !search && !tag && !starred && !unreadOnly ? 'Mail you send from this app will be here. It is kept only on this computer.'
+              : unreadOnly && !search && !tag ? `No downloaded messages are ${starred ? 'both unread and marked important' : 'unread'}.`
               : starred && !search && !tag ? 'No downloaded messages are marked important. Load older messages to look further back.'
               : search || tag ? 'No downloaded messages match. Load older messages to search further back.'
               : busy ? 'Checking for mail…' : 'No messages here.'}
@@ -377,7 +378,7 @@ function Row({ row, tags, account, selected, checkbox, menuOpen, onClick, onOpen
         {!checkbox && <>
           <RowButton icon="star" label={`Mark${which} as ${important ? 'not important' : 'important'}`} pressed={important}
             onClick={() => onAction(important ? 'unimportant' : 'important')} />
-          <RowButton icon="trash" label={`Delete${which}`} onClick={() => onAction('delete')} />
+          <RowButton icon={messages.length > 1 ? 'trashAll' : 'trash'} label={`Delete${which}`} onClick={() => onAction('delete')} />
         </>}
       </span>
       <TagChips tags={tagged} />

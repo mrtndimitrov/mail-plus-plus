@@ -9,7 +9,7 @@ A free mail app for Windows that can summarize your email, draft replies and fil
 ## What it does
 
 - **All your accounts together:** any number of IMAP and POP3 accounts, with one inbox for all of them. Type your address, and Mail++ looks for the server settings.
-- **Everyday mail:** conversations, search, colored tags, important and unread filters, folders, drafts and contacts.
+- **Everyday mail:** conversations, search, colored tags, important and unread filters, folders, drafts, contacts and a **Mark as spam** button.
 - **AI, if you want it:** summaries, replies you check before sending, and rules in plain words, such as "If it's about an invoice, tag it Work". You choose the service: ChatGPT, Claude or your own server, with your own key or sign-in. Everything else works without AI.
 - **Move to another PC:** export your accounts and settings to a file encrypted with your password.
 
@@ -26,6 +26,8 @@ A free mail app for Windows that can summarize your email, draft replies and fil
 | Outlook.com, Hotmail and Microsoft 365 | **Not yet:** Microsoft requires a browser sign-in that Mail++ doesn't have |
 
 **Google may say it hasn't verified this app.** Google's review of Mail++ isn't finished, and until then it also limits how many people can sign in. If it stops you or you'd rather not continue, choose **Use an app password instead**. App passwords need 2-Step Verification on your Google account.
+
+**POP3 accounts** show only the inbox. What you send from them is kept in **Sent (this computer)**, and that's the only copy: it isn't on the mail server, and removing the account deletes it.
 
 ## Install
 

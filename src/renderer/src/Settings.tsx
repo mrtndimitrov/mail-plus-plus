@@ -79,7 +79,7 @@ export function Settings({ defaults, accounts, onClose }: Props) {
           {method !== 'off' && <small>Gets a message's text, subject, sender and date when you click Summarize or AI reply, and new mail only if you allow it under Rules.</small>}
           {exceptions('ai')}
         </label>
-        {method !== 'off' && <ServiceFields method={method} ai={ai} />}
+        {method !== 'off' && <ServiceFields method={method} open={method !== defaults.ai} ai={ai} />}
         {(method !== 'off' || accounts.some((a) => a.own.ai && a.own.ai !== 'off')) && <WritingFields ai={ai} />}
       </fieldset>
       <h3>Another computer</h3>

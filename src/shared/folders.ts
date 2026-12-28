@@ -10,7 +10,7 @@ export const MARKS = ['\\Flagged', '\\Important']
 
 /** Where rules may move new mail of an account. POP3 accounts have no such folders. */
 export const ruleFolders = (accountId: number, folders: Folder[]): Folder[] =>
-  folders.filter((f) => f.accountId === accountId && f.selectable && !['\\Inbox', '\\Drafts', ...MARKS].includes(f.specialUse ?? ''))
+  folders.filter((f) => f.accountId === accountId && f.selectable && !f.local && !['\\Inbox', '\\Drafts', ...MARKS].includes(f.specialUse ?? ''))
 
 export const toTarget = (f: Folder): MoveTarget => ({ special: f.specialUse, path: f.path, name: f.name })
 
