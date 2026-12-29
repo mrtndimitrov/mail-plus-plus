@@ -518,13 +518,14 @@ export class Store {
     }
   }
 
-  logRule(messageId: number, { ruleId, rule, reason, tags, important, read }: Pick<RuleEvent, 'rule' | 'reason' | 'tags' | 'important' | 'read'> & { ruleId: number | null }): void {
-    this.run(
+  logRule(messageId: number, { ruleId, rule, reason, tags, important, read }: Pick<RuleEvent, 'rule' | 'reason' | 'tags' | 'important' | 'read'> & { ruleId: number | null }): number {
+    const id = this.run(
       `INSERT INTO rule_log (account_id, message, message_id, subject, from_name, from_address, rule_id, rule, reason, tags_json, important, read, date)
        SELECT f.account_id, m.id, m.message_id, m.subject, m.from_name, m.from_address, ?, ?, ?, ?, ?, ?, ?
        FROM messages m JOIN folders f ON f.id = m.folder_id WHERE m.id = ?`,
       ruleId, rule, reason, JSON.stringify(tags), +important, +read, Date.now(), messageId)
     this.run('DELETE FROM rule_log WHERE id <= (SELECT max(id) FROM rule_log) - ?', LOGGED)
+    return id
   }
 
   setRuleMoved(eventId: number, to: MoveTarget): void {

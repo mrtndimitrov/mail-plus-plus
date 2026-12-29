@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react'
+import { PROVIDER_NAMES } from '../../shared/providers.ts'
 import { AI_METHODS, type Account, type AccountInput, type Defaults, type OutgoingServer, type Security, type AiChoice, MAX_CHECK_SECONDS, MIN_CHECK_SECONDS } from '../../shared/types.ts'
 import { METHOD_NAMES, ServiceFields, useAi } from './AiSettings.tsx'
 import { OutgoingFields, ServerFields } from './ServerFields.tsx'
@@ -20,7 +21,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
 
-  const google = account.auth === 'google'
+  const provider = account.auth === 'password' ? null : account.auth
   const [waiting, setWaiting] = useState(false)
 
   const set = (change: Partial<AccountInput>) => setForm((f) => ({ ...f, ...change }))
@@ -28,7 +29,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const { name, password, ...server } = form
-    const signIn = !google && (password !== '' || (Object.keys(server) as (keyof typeof server)[]).some((key) => server[key] !== account[key]))
+    const signIn = !provider && (password !== '' || (Object.keys(server) as (keyof typeof server)[]).some((key) => server[key] !== account[key]))
     await run(signIn ? 'Signing in…' : 'Saving…', async () => {
       if (signIn) await window.mail.updateAccount(account.id, form)
       if (ownService && ai.change) await window.mail.setAi(ai.change)
@@ -50,7 +51,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
 
   const signInAgain = async () => {
     setWaiting(true)
-    await run('Continue in your browser…', () => window.mail.signInWithGoogle(account.email, account.id))
+    await run('Continue in your browser…', () => window.mail.signInWith(provider!, account.email, account.id))
     setWaiting(false)
   }
 
@@ -90,9 +91,9 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
           {ownService && <small>The settings below are shared by all accounts that use {METHOD_NAMES[ownService]}.</small>}
         </label>
         {ownService && <ServiceFields method={ownService} open={ownService !== account.own.ai} ai={ai} />}
-        {google ? (
+        {provider ? (
           <div className="google-account">
-            <p className="step-note">{account.email} uses Google sign-in.</p>
+            <p className="step-note">{account.email} uses {PROVIDER_NAMES[provider]} sign-in.</p>
             <button type="button" onClick={signInAgain}>Sign in again</button>
           </div>
         ) : <>
@@ -118,7 +119,7 @@ export function AccountSettings({ account, localMail, defaults, onClose }: { acc
           <button type="button" className="link danger-link" disabled={!!busy} onClick={() => setConfirming(true)}>Remove account</button>
           <span role="status">{busy}</span>
           {waiting
-            ? <button type="button" onClick={() => void window.mail.cancelGoogleSignIn()}>Stop waiting</button>
+            ? <button type="button" onClick={() => void window.mail.cancelSignIn()}>Stop waiting</button>
             : <button type="button" onClick={onClose}>Cancel</button>}
           <button type="submit" className="primary" disabled={!!busy}>Save changes</button>
         </footer>

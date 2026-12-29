@@ -4,10 +4,11 @@ import {
   AI_METHODS, type Account, type AccountInput, type AccountStatus, type Address, type Contact, type Defaults, type Draft, type DraftKey, type DraftSummary, type SavedDraft, type Folder, type MailState, type MessageDetail,
   type MessagePage, type MessageQuery, type OutgoingMessage, type OutgoingServer, type Preferences, type ReplySource, type ServerSettings, type AiChoice, type TagInput, type View
 } from '../shared/types.ts'
+import { type Provider, PROVIDER_NAMES, providerOf } from '../shared/providers.ts'
 import { parseAttachment, parseBody, type Credentials, type MailConnection, parseDraft, typedHeader } from './connection.ts'
 import { discoverOutgoing } from './discover.ts'
 import { describeError, describeSendError } from './errors.ts'
-import type { Google } from './google.ts'
+import type { BrowserSignIn } from './browser-sign-in.ts'
 import { ImapConnection } from './imap.ts'
 import { type FolderAccess, LocalFolders } from './local.ts'
 import { Pop3Connection } from './pop3.ts'
@@ -20,6 +21,8 @@ export interface PasswordVault {
   encrypt(password: string): Uint8Array
   decrypt(data: Uint8Array): string
 }
+
+export type SignIns = Partial<Record<Provider, BrowserSignIn>>
 
 /** The shortest wait after a failed check, so a rejected password can't get an account locked. */
 const RETRY_SECONDS = 120
@@ -60,14 +63,14 @@ export class Mail {
   private local: LocalFolders
   private vault: PasswordVault
   private changed: () => void
-  private google: Google | null
+  private signIns: SignIns
 
-  constructor(store: Store, vault: PasswordVault, changed: () => void, google: Google | null = null) {
+  constructor(store: Store, vault: PasswordVault, changed: () => void, signIns: SignIns = {}) {
     this.store = store
     this.local = new LocalFolders(store)
     this.vault = vault
     this.changed = changed
-    this.google = google
+    this.signIns = signIns
   }
 
   state(): Omit<MailState, 'ruleProblems' | 'update'> {
@@ -107,20 +110,24 @@ export class Mail {
   private credentials(account: Account): Credentials {
     const secret = () => this.vault.decrypt(this.store.secret(account.id))
     if (account.auth === 'password') return async () => ({ pass: secret() })
-    return this.googleCredentials(secret)
+    return this.browserCredentials(account.auth, secret, (next, before) => {
+      // Someone may have signed in again meanwhile, or removed the account.
+      if (this.store.account(account.id) && secret() === before) this.store.setSecret(account.id, this.vault.encrypt(next))
+    })
   }
 
-  private googleCredentials(refreshToken: () => string): Credentials {
-    let accessToken: ReturnType<Google['accessTokens']> | undefined
+  private browserCredentials(provider: Provider, refreshToken: () => string, replaced: (next: string, before: string) => void): Credentials {
+    let accessToken: ReturnType<BrowserSignIn['accessTokens']> | undefined
     return async (retry) => {
-      accessToken ??= this.requireGoogle().accessTokens(refreshToken())
+      accessToken ??= this.requireSignIn(provider).accessTokens(refreshToken(), replaced)
       return { accessToken: await accessToken(retry) }
     }
   }
 
-  private requireGoogle(): Google {
-    if (!this.google) throw new Error('This copy of the app is not set up for Google sign-in.')
-    return this.google
+  private requireSignIn(provider: Provider): BrowserSignIn {
+    const signIn = this.signIns[provider]
+    if (!signIn) throw new Error(`This copy of the app is not set up for ${PROVIDER_NAMES[provider]} sign-in.`)
+    return signIn
   }
 
   private disconnect(accountId: number): void {
@@ -512,8 +519,8 @@ export class Mail {
     }
     const folder = this.store.folders().find((f) => f.accountId === account.id && f.specialUse === '\\Sent' && f.selectable && !f.local)
     if (!folder) throw new Error('This account has none.')
-    // Gmail does this itself.
-    if (server.host.toLowerCase() !== 'smtp.gmail.com') await this.connection(account.id).append(folder.path, copy, ['\\Seen'])
+    // Gmail and Microsoft do this themselves.
+    if (server.host.toLowerCase() !== 'smtp.gmail.com' && providerOf(server.host) !== 'microsoft') await this.connection(account.id).append(folder.path, copy, ['\\Seen'])
     this.syncFolder(folder).catch(() => {})
   }
 
@@ -528,17 +535,17 @@ export class Mail {
     return added
   }
 
-  /** Adds a Google account, or renews the sign-in of the existing account `accountId`. */
-  async signInWithGoogle(email: string, accountId?: number): Promise<Account> {
-    const google = this.requireGoogle()
-    const session = await google.signIn(email)
-    const credentials = this.googleCredentials(() => session.refreshToken)
-    const settings = { ...google.imap, protocol: 'imap' as const, email: session.email, username: session.email, name: session.name }
+  /** Adds an account after a sign-in in the browser, or renews the sign-in of the existing account `accountId`. */
+  async signInWith(provider: Provider, email: string, accountId?: number): Promise<Account> {
+    const signIn = this.requireSignIn(provider)
+    const session = await signIn.signIn(email)
+    const credentials = this.browserCredentials(provider, () => session.refreshToken, (next) => { session.refreshToken = next })
+    const settings = { ...signIn.imap, protocol: 'imap' as const, email: session.email, username: session.username, name: session.name }
 
     if (accountId === undefined) {
       this.refuseDuplicate(settings)
-      settings.name = await this.verify(settings, credentials, 'google')
-      const added = this.store.addAccount(settings, this.vault.encrypt(session.refreshToken), 'google')
+      settings.name = await this.verify(settings, credentials, provider)
+      const added = this.store.addAccount(settings, this.vault.encrypt(session.refreshToken), provider)
       this.changed()
       void this.syncAccount(added)
       return added
@@ -546,24 +553,24 @@ export class Mail {
 
     const account = this.store.account(accountId)
     if (!account) throw new Error('This account was removed.')
-    if (account.username.toLowerCase() !== session.email.toLowerCase()) {
+    if (account.username.toLowerCase() !== session.username.toLowerCase()) {
       throw new Error(`You signed in as ${session.email}, but this account is ${account.email}. Try again and choose ${account.email}.`)
     }
-    await this.verify(settings, credentials, 'google')
+    await this.verify(settings, credentials, provider)
     this.store.setSecret(accountId, this.vault.encrypt(session.refreshToken))
     await this.reconnect(accountId)
     return account
   }
 
-  cancelGoogleSignIn(): void {
-    this.google?.cancel()
+  cancelSignIn(): void {
+    for (const signIn of Object.values(this.signIns)) signIn.cancel()
   }
 
   async updateAccount(id: number, input: AccountInput): Promise<void> {
     const account = this.clean(input)
     const current = this.store.account(id)
     if (!current) throw new Error('This account was removed.')
-    if (current.auth === 'google') throw new Error('Google accounts have no server settings to change.')
+    if (current.auth !== 'password') throw new Error(`${PROVIDER_NAMES[current.auth]} accounts have no server settings to change.`)
     account.name ||= account.email
     account.password ||= this.vault.decrypt(this.store.secret(id))
     await this.verify(account, async () => ({ pass: account.password }))

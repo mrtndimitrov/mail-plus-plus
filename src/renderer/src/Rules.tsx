@@ -121,6 +121,7 @@ export function Rules({ accounts, folders, tags, problems, current, onClose }: P
   )
 }
 
+const CONDITIONS = ['about', 'from', 'words', 'subjectWords', 'textWords']
 const anyOf = (list: string) => list.split(', ').join(' or ')
 const conditions = (r: Pick<Rule, 'about' | 'from' | 'words' | 'subjectWords' | 'textWords'>): string[] =>
   [r.about, r.from && `From ${anyOf(r.from)}`, r.words && `Contains ${anyOf(r.words)}`,
@@ -162,8 +163,10 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
   const [note, setNote] = useState('')
   /** The words that the conditions and actions were made from. */
   const [readText, setReadText] = useState(start.text)
-  const [busy, setBusy] = useState<'reading' | 'trying' | null>(null)
+  const [busy, setBusy] = useState<'reading' | 'trying' | 'applying' | 'undoing' | null>(null)
   const [trials, setTrials] = useState<RuleTrial[] | null>(null)
+  /** What carrying the rule out on the matching messages changed. */
+  const [applied, setApplied] = useState<number[] | null>(null)
   const [picked, setPicked] = useState(LATEST)
   const [advanced, setAdvanced] = useState(false)
   const [progress, setProgress] = useState<TrialProgress | null>(null)
@@ -173,9 +176,14 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
   useEffect(() => () => void window.mail.stopTrial(), [])
   useEffect(() => window.mail.onTrial(setProgress), [])
 
+  const forget = () => {
+    setTrials(null)
+    setApplied(null)
+  }
   const set = (part: Partial<RuleInput>) => {
     setRule((r) => ({ ...r, ...part }))
-    setTrials(null)
+    // Another action doesn't change which messages match. Once carried out, they may be elsewhere.
+    if (applied || CONDITIONS.some((c) => c in part)) forget()
   }
   const run = async (kind: typeof busy, work: () => Promise<void>) => {
     setBusy(kind)
@@ -195,9 +203,19 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
     setOpen(true)
   })
   const test = () => run('trying', async () => {
-    setTrials(null)
+    forget()
     setProgress(null)
     setTrials(await window.mail.tryRule(account.id, rule, toChoice(picked)))
+  })
+  const apply = () => run('applying', async () => {
+    setProgress(null)
+    setApplied(await window.mail.applyRule(account.id, rule, matched.map(({ id, reason }) => ({ id, reason }))))
+  })
+  const undo = () => run('undoing', async () => {
+    const events = applied!
+    // Messages that move back are new ones to the app.
+    forget()
+    for (const id of events) await window.mail.undoRule(id)
   })
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -210,6 +228,7 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
   const count = countOf(picked)
   const targets = ruleFolders(account.id, folders)
   const chosen = rule.move && ruleFolder(rule.move, account.id, folders)
+  const acts = rule.tags.length > 0 || rule.important || rule.read || !!chosen
   const matched = trials?.filter((t) => t.match) ?? []
 
   return (
@@ -291,7 +310,7 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
           e.preventDefault()
           if (!busy && count > 0 && e.target.type === 'number') void test()
         }}>
-          <TrialPicker inbox={inbox} picked={picked} disabled={!!busy} onPick={(next) => { setPicked(next); setTrials(null) }} />
+          <TrialPicker inbox={inbox} picked={picked} disabled={!!busy} onPick={(next) => { setPicked(next); forget() }} />
         </div>}
         <div className="rule-try">
           {busy === 'trying'
@@ -299,12 +318,12 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
             : <button type="button" disabled={!!busy || count === 0 || count > MAX_TRIAL} onClick={test}>{!advanced ? `Try it on the last ${count} messages` : count === 0 ? 'Try it' : count === 1 ? 'Try it on 1 message' : `Try it on ${count} messages`}</button>}
           <button type="button" className="link" aria-expanded={advanced} disabled={!!busy} onClick={() => {
             // Hidden choices must not count.
-            if (advanced) { setPicked(LATEST); setTrials(null) }
+            if (advanced) { setPicked(LATEST); forget() }
             setAdvanced(!advanced)
           }}>{advanced ? 'Hide advanced options' : 'Advanced options'}</button>
           <small role="status">
             {busy === 'trying' ? (progress ? `Checked ${progress.done} of ${progress.total}…` : 'Checking…')
-              : trials ? (trials.length === 0 ? 'No downloaded message fits this choice.' : `${matched.length} of ${trials.length} match. Nothing was changed.`)
+              : trials ? (trials.length === 0 ? 'No downloaded message fits this choice.' : `${matched.length} of ${trials.length} match.${applied ? '' : ' Nothing was changed.'}`)
                 : `Nothing is changed.${rule.about ? ` Their text goes to ${service}.` : ''}`}
           </small>
         </div>
@@ -321,6 +340,19 @@ function RuleForm({ account, inbox, folders, tags, start, onClose }: { account: 
             ))}
           </ul>
         )}
+        {matched.length > 0 && (
+          <div className="rule-try">
+            {applied
+              ? applied.length > 0 && <button type="button" disabled={!!busy} onClick={undo}>Undo</button>
+              : <button type="button" disabled={!!busy || !acts} onClick={apply}>{matched.length === 1 ? 'Apply to the matching message' : `Apply to the ${matched.length} matching messages`}</button>}
+            <small role="status">
+              {busy === 'applying' ? (progress ? `Working on ${progress.done + 1} of ${progress.total}…` : 'Working…')
+                : applied ? `${applied.length === 0 ? 'Nothing had to change.' : `Done. ${applied.length === 1 ? '1 message was' : `${applied.length} messages were`} changed.`}${start.id === null ? ' Save the rule to use it on new mail too.' : ''}`
+                  : acts ? 'Does the above with them now. You can undo it.' : 'Choose what to do above first.'}
+            </small>
+          </div>
+        )}
+        {busy === 'undoing' && <p className="step-note" role="status">Undoing…</p>}
       </>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <footer className="end">

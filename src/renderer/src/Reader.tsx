@@ -29,6 +29,7 @@ interface Props {
 export function Reader({ id, accounts, folders, tags, revision, seen, onCompose, onAction, onError, onSettings, onGone }: Props) {
   const [message, setMessage] = useState<MessageDetail | null>(null)
   const [keywords, setKeywords] = useState<string[]>([])
+  const [flagged, setFlagged] = useState(false)
   const [tagRules, setTagRules] = useState<TagRule[]>([])
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -42,6 +43,7 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
         if (!current) return
         setMessage(loaded)
         setKeywords(loaded.keywords)
+        setFlagged(loaded.flagged)
         if (!loaded.seen) window.mail.setSeen([id], true).catch((e: Error) => onError(e.message))
       },
       (e: Error) => current && setError(e.message)
@@ -61,7 +63,7 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
   const gone = useRef(onGone)
   gone.current = onGone
   useEffect(() => {
-    if (loaded) window.mail.message(id).then((m) => setKeywords(m.keywords), () => { if (draft) gone.current() })
+    if (loaded) window.mail.message(id).then((m) => { setKeywords(m.keywords); setFlagged(m.flagged) }, () => { if (draft) gone.current() })
   }, [id, loaded, draft, revision])
 
   if (error) {
@@ -84,6 +86,11 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
   const others = replyRecipients(message, [], account?.email ?? '', true).cc.length > 0
   const isSeen = seen ?? message.seen
   const toggleSeen = () => window.mail.setSeen([id], !isSeen).catch((e: Error) => onError(e.message))
+  const star = flagged ? 'Mark as not important' : 'Mark as important'
+  const toggleStar = () => {
+    setFlagged(!flagged)
+    window.mail.setFlagged([id], !flagged).catch((e: Error) => { setFlagged(flagged); onError(e.message) })
+  }
   // The next message opens in its place, and the second half of a double click must not hit that one.
   const once = (event: MouseEvent, action: Action) => { if (event.detail < 2) onAction(action, message) }
   const save = (index: number) => window.mail.saveAttachment(id, index).catch((e: Error) => onError(e.message))
@@ -101,7 +108,10 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
             <time dateTime={new Date(message.date).toISOString()}>{fullDate(message.date)}</time>
             <button className="link" onClick={toggleSeen}>{isSeen ? 'Mark as unread' : 'Mark as read'}</button>
           </p>
-          <div className="answer">
+        </div>
+        {account && <Stamp account={account} large />}
+        <div className="answer">
+          <div>
             {draft ? <button className="primary" onClick={() => onCompose('draft')}><Icon name="pencil" />Continue writing</button> : <>
             <button title="Ctrl+R" onClick={() => onCompose('reply')}><Icon name="reply" />Reply</button>
             {others && <button title="Ctrl+Shift+R" onClick={() => onCompose('replyAll')}><Icon name="replyAll" />Reply all</button>}
@@ -114,10 +124,10 @@ export function Reader({ id, accounts, folders, tags, revision, seen, onCompose,
                 <Icon name={junk ? 'inbox' : 'junk'} />{junk ? 'Not spam' : 'Mark as spam'}
               </button>
             )}
-            <button onClick={(e) => once(e, 'delete')}><Icon name="trash" />Delete</button>
+            <button title="Del" onClick={(e) => once(e, 'delete')}><Icon name="trash" />Delete</button>
           </div>
+          <button className="star" aria-label={star} title={star} aria-pressed={flagged} onClick={toggleStar}><Icon name="star" /></button>
         </div>
-        {account && <Stamp account={account} large />}
       </header>
       {message.attachments.length > 0 && (
         <ul className="attachments" aria-label="Attachments">

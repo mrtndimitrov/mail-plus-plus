@@ -1,3 +1,4 @@
+import type { Provider } from './providers.ts'
 import type { ComposeKind } from './compose.ts'
 
 export type Security = 'tls' | 'starttls' | 'none'
@@ -23,8 +24,8 @@ export interface OutgoingServer {
 export interface Discovery extends ServerSettings {
   /** False when nothing answered and the settings are only a guess. */
   found: boolean
-  /** Browser sign-in with Google is possible for this address. */
-  google: boolean
+  /** Who to sign in with in the browser, if that is possible for this address. */
+  signInWith: Provider | null
 }
 
 /**
@@ -257,7 +258,7 @@ export interface Account extends ServerSettings, Defaults {
   outgoing: OutgoingServer | null
   countUnread: boolean
   email: string
-  auth: 'password' | 'google'
+  auth: 'password' | Provider
   color: number
   /** Rules may send every new inbox message to the account's AI service. */
   aiRules: boolean
@@ -485,11 +486,11 @@ export interface MailApi {
   discover(email: string): Promise<Discovery>
   addAccount(input: AccountInput): Promise<Account>
   /**
-   * Opens Google sign-in in the browser. Adds the account, or with `accountId`
+   * Opens the provider's sign-in in the browser. Adds the account, or with `accountId`
    * renews the sign-in of an existing one.
    */
-  signInWithGoogle(email: string, accountId?: number): Promise<Account>
-  cancelGoogleSignIn(): Promise<void>
+  signInWith(provider: Provider, email: string, accountId?: number): Promise<Account>
+  cancelSignIn(): Promise<void>
   updateAccount(id: number, input: AccountInput): Promise<void>
   setPreferences(id: number, change: Partial<Preferences>): Promise<void>
   setDefaults(defaults: Defaults): Promise<void>
@@ -557,6 +558,8 @@ export interface MailApi {
   /** Shows which of some inbox messages a rule would match, without changing any. Null when stopped. */
   tryRule(accountId: number, rule: RuleInput, choice: TrialChoice): Promise<RuleTrial[] | null>
   stopTrial(): Promise<void>
+  /** Does what the rule says, saved or not, with messages it was tried on. Resolves to the events that changed something. */
+  applyRule(accountId: number, rule: RuleInput, matches: Pick<RuleTrial, 'id' | 'reason'>[]): Promise<number[]>
   undoRule(eventId: number): Promise<void>
   /** The rules that put tags on a message. */
   tagRules(messageId: number): Promise<TagRule[]>
@@ -578,8 +581,10 @@ export interface MailApi {
   skipUpdate(version: string): Promise<void>
   onTrial(listener: (progress: TrialProgress) => void): () => void
   onSummary(listener: (progress: SummaryProgress) => void): () => void
+  /** The Delete key was pressed, wherever the focus is: a message's own frame keeps its keys to itself. */
+  onDeleteKey(listener: () => void): () => void
   onChange(listener: () => void): () => void
 }
 
-export type ApiMethod = Exclude<keyof MailApi, 'onChange' | 'onSummary' | 'onTrial'>
+export type ApiMethod = Exclude<keyof MailApi, 'onChange' | 'onDeleteKey' | 'onSummary' | 'onTrial'>
 export type Result = { ok: true; value: unknown } | { ok: false; error: string }

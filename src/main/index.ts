@@ -5,11 +5,12 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } 
 import icoIcon from '../../build/icon.ico?asset'
 import pngIcon from '../../build/icon.png?asset'
 import { addressLine, type ComposeKind } from '../shared/compose.ts'
+import { providerOf } from '../shared/providers.ts'
 import type { ApiMethod, MailApi, Result } from '../shared/types.ts'
 import { showBadge } from './badge.ts'
 import { discover } from './discover.ts'
-import { Google, GOOGLE } from './google.ts'
-import { Mail, type PasswordVault } from './mail.ts'
+import { BrowserSignIn, GOOGLE, MICROSOFT } from './browser-sign-in.ts'
+import { Mail, type PasswordVault, type SignIns } from './mail.ts'
 import { Replies } from './replies.ts'
 import { Rules } from './rules.ts'
 import { Services } from './services.ts'
@@ -106,15 +107,24 @@ function createWindow(onShow: () => void): void {
   // Windows drops a badge set before the window has a taskbar button.
   window.on('show', onShow)
   window.on('closed', () => { window = null })
+  const { webContents } = window
+  webContents.on('before-input-event', (_event, input) => {
+    // Held down, it would go on through the list.
+    const plain = !input.isAutoRepeat && !input.shift && !input.control && !input.alt && !input.meta
+    if (input.type === 'keyDown' && input.key === 'Delete' && plain) webContents.send('delete-key')
+  })
 }
 
-function createGoogle(): Google | null {
-  const clientId = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID
-  const clientSecret = import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET
-  return clientId && clientSecret ? new Google({ ...GOOGLE, clientId, clientSecret }, openExternal) : null
+/** The browser sign-ins this copy of the app is set up for. */
+function createSignIns(): SignIns {
+  const { MAIN_VITE_GOOGLE_CLIENT_ID: google, MAIN_VITE_GOOGLE_CLIENT_SECRET: clientSecret, MAIN_VITE_MICROSOFT_CLIENT_ID: microsoft } = import.meta.env
+  return {
+    ...(google && clientSecret && { google: new BrowserSignIn({ ...GOOGLE, clientId: google, clientSecret }, openExternal) }),
+    ...(microsoft && { microsoft: new BrowserSignIn({ ...MICROSOFT, clientId: microsoft }, openExternal) })
+  }
 }
 
-function registerApi(mail: Mail, store: Store, google: Google | null, services: Services, summaries: Summaries, replies: Replies, rules: Rules, transfer: Transfer, updates: Updates, changed: () => void): void {
+function registerApi(mail: Mail, store: Store, signIns: SignIns, services: Services, summaries: Summaries, replies: Replies, rules: Rules, transfer: Transfer, updates: Updates, changed: () => void): void {
   /** The exported file to import, once its password is known. */
   let settingsFile: string | null = null
   const api: Pick<MailApi, ApiMethod> = {
@@ -132,19 +142,20 @@ function registerApi(mail: Mail, store: Store, google: Google | null, services: 
     loadOlder: (view) => mail.loadOlder(view),
     async discover(email) {
       const settings = await discover(email)
-      return { ...settings, google: !!google && settings.host === google.imap.host }
+      const provider = providerOf(settings.host)
+      return { ...settings, signInWith: provider && signIns[provider] ? provider : null }
     },
     addAccount: (input) => mail.addAccount(input),
-    async signInWithGoogle(email, accountId) {
+    async signInWith(provider, email, accountId) {
       try {
-        return await mail.signInWithGoogle(email, accountId)
+        return await mail.signInWith(provider, email, accountId)
       } finally {
         // The browser is in front at this point.
         window?.show()
         window?.focus()
       }
     },
-    cancelGoogleSignIn: async () => mail.cancelGoogleSignIn(),
+    cancelSignIn: async () => mail.cancelSignIn(),
     updateAccount: (id, input) => mail.updateAccount(id, input),
     async setPreferences(id, change) {
       mail.setPreferences(id, change)
@@ -207,6 +218,7 @@ function registerApi(mail: Mail, store: Store, google: Google | null, services: 
     orderRules: async (ids) => rules.order(ids),
     tryRule: (accountId, rule, choice) => rules.try(accountId, rule, choice, (progress) => window?.webContents.send('trial', progress)),
     stopTrial: async () => rules.stopTrial(),
+    applyRule: (accountId, rule, matches) => rules.applyTo(accountId, rule, matches, (progress) => window?.webContents.send('trial', progress)),
     undoRule: (eventId) => rules.undo(eventId),
     tagRules: async (messageId) => rules.onTags(messageId),
     async exportSettings(password) {
@@ -289,13 +301,13 @@ if (!app.requestSingleInstanceLock()) {
     // The packaged app brings its own; in development the dock would show Electron's.
     if (!app.isPackaged) app.dock?.setIcon(pngIcon)
     const store = new Store(join(app.getPath('userData'), 'mail.db'))
-    const google = createGoogle()
+    const signIns = createSignIns()
     const updateBadge = (): void => showBadge(window, store.inboxUnread())
     const changed = (): void => {
       window?.webContents.send('changed')
       updateBadge()
     }
-    const mail = new Mail(store, vault, changed, google)
+    const mail = new Mail(store, vault, changed, signIns)
     const services = new Services(store, vault, {
       openBrowser: openExternal,
       ant: [join(process.resourcesPath, 'ant', 'ant.exe'), join(app.getAppPath(), 'vendor', 'ant', 'ant.exe')]
@@ -305,7 +317,7 @@ if (!app.requestSingleInstanceLock()) {
     const rules = new Rules(store, mail, services, changed)
     const updates = new Updates(app.getVersion(), join(app.getPath('userData'), 'update.json'))
     const lookForUpdate = (): void => void updates.look().then(changed)
-    registerApi(mail, store, google, services, summaries, replies, rules, new Transfer(store, vault, mail, services), updates, changed)
+    registerApi(mail, store, signIns, services, summaries, replies, rules, new Transfer(store, vault, mail, services), updates, changed)
     createWindow(updateBadge)
     setTimeout(lookForUpdate, UPDATE_FIRST)
     setInterval(lookForUpdate, UPDATE_INTERVAL)

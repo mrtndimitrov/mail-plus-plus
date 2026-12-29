@@ -46,6 +46,19 @@ export function ComposeWindow() {
   return <Composer kind={kind} state={loaded.state} source={loaded.source} draft={loaded.draft} />
 }
 
+/** Whether everything written is selected. */
+function allSelected(editor: HTMLElement): boolean {
+  const selection = getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) return false
+  const range = selection.getRangeAt(0)
+  const [before, after] = [document.createRange(), document.createRange()]
+  before.selectNodeContents(editor)
+  before.setEnd(range.startContainer, range.startOffset)
+  after.selectNodeContents(editor)
+  after.setStart(range.endContainer, range.endOffset)
+  return [before, after].every((r) => !r.toString().trim() && !r.cloneContents().querySelector('img'))
+}
+
 /** The original below an answer, or in full when forwarding. */
 function quote(message: MessageDetail, kind: ComposeKind, images: boolean): string {
   const content = quotable(message.html ?? textToHtml(message.text), images)
@@ -263,6 +276,18 @@ function Composer({ kind, state, source, draft }: { kind: ComposeKind; state: Ma
       setError('This can’t be attached. Folders have to be zipped first.')
     }
   }
+
+  // Deleting everything would leave the line beside the quoted message. Done as an edit, so Ctrl+Z brings it all back.
+  useEffect(() => {
+    const box = editor.current!
+    const onBeforeInput = (event: InputEvent) => {
+      if (!event.inputType.startsWith('delete') || !allSelected(box)) return
+      event.preventDefault()
+      document.execCommand('insertHTML', false, '<div><br></div>')
+    }
+    box.addEventListener('beforeinput', onBeforeInput)
+    return () => box.removeEventListener('beforeinput', onBeforeInput)
+  }, [])
 
   const onPaste = (event: ClipboardEvent) => {
     const pasted = [...event.clipboardData.files]

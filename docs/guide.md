@@ -45,6 +45,17 @@ from Google, which is free:
 Without `.env`, Gmail accounts can still be added with an
 [app password](https://myaccount.google.com/apppasswords).
 
+## Microsoft sign-in
+
+Outlook.com, Hotmail, Live, MSN and Microsoft 365 only accept browser sign-in, for which the app needs an ID from Microsoft:
+
+1. In [Microsoft Entra](https://entra.microsoft.com), under **App registrations**, create a registration for **Any Entra ID
+   tenant and personal Microsoft accounts**.
+2. Add the redirect URI `http://localhost` of the type **Public client/native**. No client secret is needed.
+3. Copy the **Application (client) ID** to `MAIN_VITE_MICROSOFT_CLIENT_ID` in `.env` and restart `npm run dev`.
+
+Personal accounts must allow IMAP in Outlook.com first. Work and school accounts may need their administrator's approval.
+
 ## How it fits together
 
 - `src/main/connection.ts`: what every account connection can do, whatever its protocol
@@ -53,7 +64,7 @@ Without `.env`, Gmail accounts can still be added with an
 - `src/main/mail.ts`: everything the window can ask for, across accounts
 - `src/main/discover.ts`: finds the mail server for an email address (autoconfig, provider database, DNS, then usual names)
 - `src/main/smtp.ts`: builds and sends messages
-- `src/main/google.ts`: Google sign-in and access tokens
+- `src/main/browser-sign-in.ts`: Google and Microsoft sign-in and access tokens
 - `src/main/summaries.ts`: writes and keeps summaries, and holds their settings
 - `src/main/replies.ts`: writes AI replies
 - `src/main/transfer.ts`: exports and imports settings
@@ -90,6 +101,8 @@ that a server doesn't accept are kept on this computer only. Gmail's website doe
 An open message has its own **Delete** and **Mark as spam** buttons. Marking as spam moves it to the account's Junk
 folder, where the button becomes **Not spam** and moves it back to the inbox. Accounts without a Junk folder don't have it.
 
+The **Del** key deletes the selected messages, or else the open one. In the list, a closed conversation is deleted as a whole.
+
 Deleting or moving the open message opens the next one down the list, or the one above at the end.
 
 Deleting moves mail to the account's Trash. Mail that is already there, or in an account without a Trash, is
@@ -110,7 +123,7 @@ Sent: they are only shown beside the mail they belong to, and deleting or moving
 
 Under **Rules**, describe in plain words what should happen to new inbox mail. The AI service turns that into conditions
 and actions (tag, mark as important, mark as read, move to a folder or Trash), which you check before saving. When mail arrives, the AI only says which conditions
-hold; the app itself does the rest, and the history can undo it. Conditions on senders and exact words (in the subject, the text or either, with separate words for each) need no AI.
+hold; the app itself does the rest, and the history can undo it. Conditions on senders and exact words (in the subject, the text or either, with separate words for each) need no AI. After trying a rule, **Apply to the matching messages** carries it out on them, saved or not.
 AI conditions work once **Let AI read new mail** is on for the account. They see up to 20,000 characters of a message.
 A rule for all accounts finds its folder by name in each of them, and leaves mail in the inbox where there is none.
 When several rules move a message, the first in the list decides; drag rules by their number to order them.
@@ -121,7 +134,7 @@ Words are also found with other endings (“генератор” finds “ге�
 **Settings** can export everything that is set up: accounts with their passwords, AI keys, tags, rules, contacts and options. The file is encrypted
 (AES-256-GCM, with a key made from your password by scrypt), so it can't be read or changed without that password. **Import settings**, also on
 the first screen of a new copy, adds it to what is there. Mail, drafts, summaries and the window's layout stay behind, and so do the ChatGPT and Claude
-sign-ins, which work on one computer only. Google accounts need a copy of the app with the same Google client ID.
+sign-ins, which work on one computer only. Google and Microsoft accounts need a copy of the app with the same client ID.
 
 ## AI
 
@@ -143,7 +156,3 @@ it says its own login is ending, run `/login` there first. Otherwise it may swit
 
 Keys and the ChatGPT sign-in are encrypted like passwords. Summaries are kept on this computer with their message.
 OpenAI offers ChatGPT plan use to open-source and locally run apps; a paid or hosted app has to ask OpenAI first.
-
-## Not there yet
-
-Microsoft browser sign-in, which Outlook.com and Microsoft 365 require.

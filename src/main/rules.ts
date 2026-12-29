@@ -261,6 +261,36 @@ export class Rules {
     this.trial?.abort()
   }
 
+  /** Carries a rule out on messages it was tried on, without saving it. Not stopped by closing the window. */
+  async applyTo(accountId: number, input: RuleInput, matches: Pick<RuleTrial, 'id' | 'reason'>[], onProgress: (progress: TrialProgress) => void = () => {}): Promise<number[]> {
+    const rule = this.clean(input)
+    const folder = rule.move ? ruleFolder(rule.move, accountId, this.store.folders()) : undefined
+    if (!marks(rule) && !folder) throw new Error('Choose what to do with the messages.')
+    if (matches.length > MAX_TRIAL) throw new Error(`Choose up to ${MAX_TRIAL} messages.`)
+    const events: number[] = []
+    let done = 0
+    try {
+      for (const { id, reason } of matches) {
+        this.closing.signal.throwIfAborted()
+        onProgress({ done: done++, total: matches.length })
+        const message = this.store.summaryOf(id)
+        // It may have been moved or deleted since.
+        if (message?.accountId !== accountId) continue
+        const { event, changed } = await this.carryOut(rule, rule.id, message, reason)
+        const moves = folder && message.folderId !== folder.id
+        if (changed || moves) events.push(event)
+        if (!moves) continue
+        await this.mail.moveMessages([id], folder.id)
+        this.store.setRuleMoved(event, toTarget(folder))
+      }
+    } catch (error) {
+      throw new Error(`The rule stopped at message ${done} of ${matches.length}. The history shows what was done. ${(error as Error).message}`)
+    } finally {
+      this.changed()
+    }
+    return events
+  }
+
   // New mail
 
   /** Checks mail that arrived since the last time. Meant to be called often; resolves when nothing is left to do now. */
@@ -338,19 +368,23 @@ export class Rules {
     }
   }
 
-  /** Does what the rule says and notes what that changed, so it can be undone. */
   private async apply(ruleId: number, messageId: number, reason: string): Promise<void> {
     // Either may have gone while the model was thinking.
     const rule = this.store.rule(ruleId)
     const message = this.store.summaryOf(messageId)
-    if (!rule?.enabled || !message) return
+    if (rule?.enabled && message) await this.carryOut(rule, ruleId, message, reason)
+  }
+
+  /** Does what the rule says, except moving, and notes what that changed, so it can be undone. */
+  private async carryOut(rule: RuleInput, ruleId: number | null, message: MessageSummary, reason: string): Promise<{ event: number; changed: boolean }> {
     const tags = this.store.tags().filter((t) => rule.tags.includes(t.id) && !message.keywords.includes(t.keyword))
-    for (const tag of tags) await this.mail.setTag([messageId], tag.id, true)
+    for (const tag of tags) await this.mail.setTag([message.id], tag.id, true)
     const important = rule.important && !message.flagged
-    if (important) await this.mail.setFlag([messageId], 'flagged', true)
+    if (important) await this.mail.setFlag([message.id], 'flagged', true)
     const read = rule.read && !message.seen
-    if (read) await this.mail.setFlag([messageId], 'seen', true)
-    this.store.logRule(messageId, { ruleId, rule: describe(rule), reason, tags: tags.map((t) => t.id), important, read })
+    if (read) await this.mail.setFlag([message.id], 'seen', true)
+    const event = this.store.logRule(message.id, { ruleId, rule: describe(rule), reason, tags: tags.map((t) => t.id), important, read })
+    return { event, changed: tags.length > 0 || important || read }
   }
 
   async undo(eventId: number): Promise<void> {

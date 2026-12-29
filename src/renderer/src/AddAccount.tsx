@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
+import { PROVIDER_NAMES, providerOf } from '../../shared/providers.ts'
 import type { Account, Discovery } from '../../shared/types.ts'
 import { ServerFields } from './ServerFields.tsx'
 
@@ -17,8 +18,6 @@ function passwordHint(host: string): string | null {
   if (/(mail\.me|icloud)\.com$/i.test(host)) return 'iCloud needs an app-specific password. Create one at account.apple.com.'
   return null
 }
-
-const isMicrosoft = (host: string) => /(outlook|office365|hotmail)\.com$/i.test(host)
 
 /** Adds an account in three steps: address, password, then the name found in the mailbox. */
 export function AddAccount({ onDone, onCancel, onImport }: Props) {
@@ -50,7 +49,7 @@ export function AddAccount({ onDone, onCancel, onImport }: Props) {
     connected(await window.mail.addAccount({ protocol, host, port, security, username, email, password, name: '' }))
   })
 
-  const signInWithGoogle = run('Continue in your browser…', async () => connected(await window.mail.signInWithGoogle(email.trim())))
+  const signInInBrowser = run('Continue in your browser…', async () => connected(await window.mail.signInWith(server!.signInWith!, email.trim())))
 
   const connected = (added: Account) => {
     setName(added.name)
@@ -79,12 +78,17 @@ export function AddAccount({ onDone, onCancel, onImport }: Props) {
     )
   }
 
-  if (server?.google && !usePassword) {
+  if (server?.signInWith && !usePassword) {
+    const provider = PROVIDER_NAMES[server.signInWith]
     return (
-      <Step title={`Sign in to ${email.trim()}`} busy={busy} error={error} action="Sign in with Google"
-        onSubmit={signInWithGoogle} onBack={back} onStop={() => void window.mail.cancelGoogleSignIn()}>
-        <p className="step-note">Google opens in your browser. Sign in there and allow access to Gmail, then come back here.</p>
-        <button type="button" className="link" onClick={() => { setUsePassword(true); setError(null) }}>Use an app password instead</button>
+      <Step title={`Sign in to ${email.trim()}`} busy={busy} error={error} action={`Sign in with ${provider}`}
+        onSubmit={signInInBrowser} onBack={back} onStop={() => void window.mail.cancelSignIn()}>
+        <p className="step-note">{provider} opens in your browser. Sign in there and allow access to your mail, then come back here.</p>
+        {server.signInWith === 'microsoft' ? (
+          <p className="step-note">For Outlook.com, Hotmail, Live and MSN addresses, first open Outlook.com in your browser and allow IMAP under <strong>Settings &gt; Mail &gt; Forwarding and IMAP</strong>. It is off until you do.</p>
+        ) : (
+          <button type="button" className="link" onClick={() => { setUsePassword(true); setError(null) }}>Use an app password instead</button>
+        )}
       </Step>
     )
   }
@@ -94,8 +98,8 @@ export function AddAccount({ onDone, onCancel, onImport }: Props) {
     return (
       <Step title={`Sign in to ${email.trim()}`} busy={busy} error={error} action="Sign in" onSubmit={signIn}
         onBack={back}>
-        {isMicrosoft(server.host) && (
-          <p className="form-warning">This address is hosted by Microsoft, which only accepts browser sign-in. This app does not support that yet, so signing in will most likely fail.</p>
+        {providerOf(server.host) === 'microsoft' && (
+          <p className="form-warning">This address is hosted by Microsoft, which only accepts browser sign-in. This copy of the app isn’t set up for it, so signing in will most likely fail.</p>
         )}
         <label>Password
           <input type="password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />

@@ -217,6 +217,17 @@ export function MessageList(props: Props) {
     props.onSelect(rows[next]!.message.id)
   }
 
+  const onDeleteKey = useRef(() => {})
+  onDeleteKey.current = () => {
+    const focus = document.activeElement
+    if (menu || document.querySelector('dialog[open]') || focus?.closest('.sidebar, textarea, select, input:not([type="checkbox"])')) return
+    if (picked.length > 0) return props.onAction('delete', picked)
+    // In the list a closed conversation is one row. Elsewhere it is about the message being read.
+    if (active && list.current?.contains(focus)) return props.onAction('delete', affected(active))
+    if (selected !== null) window.mail.message(selected).then((m) => props.onAction('delete', [m]), () => {})
+  }
+  useEffect(() => window.mail.onDeleteKey(() => onDeleteKey.current()), [])
+
   const older = props.canLoadOlder && (
     <button className="older" disabled={props.loadingOlder} onClick={props.onOlder}>
       {props.loadingOlder ? 'Loading…' : 'Load older messages'}

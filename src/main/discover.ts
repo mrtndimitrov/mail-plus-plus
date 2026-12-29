@@ -67,7 +67,7 @@ async function mailExchange(domain: string): Promise<string> {
 function knownHost(exchange: string, email: string): ServerSettings {
   const settings = { protocol: 'imap', port: 993, security: 'tls', username: email } as const
   if (/(^|\.)(google|googlemail)\.com$/.test(exchange)) return { ...settings, host: 'imap.gmail.com' }
-  if (exchange.endsWith('.outlook.com')) return { ...settings, host: 'outlook.office365.com' }
+  if (/\.(outlook\.com|mx\.microsoft)$/.test(exchange)) return { ...settings, host: 'outlook.office365.com' }
   throw new Error('Not a known host')
 }
 
@@ -187,7 +187,11 @@ export async function discoverOutgoing(email: string, incomingHost: string): Pro
   const domain = email.split('@')[1]!.toLowerCase()
   const known: Record<string, OutgoingServer> = {
     'imap.gmail.com': { host: 'smtp.gmail.com', port: 465, security: 'tls' },
-    'outlook.office365.com': { host: 'smtp.office365.com', port: 587, security: 'starttls' }
+    'outlook.office365.com': {
+      // Personal accounts have a server of their own.
+      host: /^(outlook|hotmail|live|msn|passport|windowslive)\./.test(domain) ? 'smtp-mail.outlook.com' : 'smtp.office365.com',
+      port: 587, security: 'starttls'
+    }
   }
   if (known[incomingHost.toLowerCase()]) return known[incomingHost.toLowerCase()]
   const read = async (document: Promise<string>) => {

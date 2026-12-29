@@ -143,6 +143,31 @@ test('plain words become a rule, which can be tried first', async () => {
   assert.throws(() => rules.save(account.id, { ...RULE, about: 'x' }), /Choose what to do/)
 })
 
+test('a rule can be carried out on the messages it was tried on', async () => {
+  const { server, store, rules, account, receive, inbox, find, urgent, mail } = await setUp()
+  await receive(letter(1, 'First', 'Generator'), letter(2, 'Second', 'Generator'), letter(3, 'Third', 'Lunch'))
+  await mail.setTag([find('First').id], urgent.id, true)
+  const rule = { ...RULE, words: 'generator', from: 'anna' }
+  const match = async () => (await rules.try(account.id, rule, { first: 1, last: 10, from: '' }))!.filter((t) => t.match)
+  const found = await match()
+  await assert.rejects(rules.applyTo(account.id, rule, found), /Choose what to do/)
+  const steps: number[] = []
+  // Only what changed is counted, and messages that have gone are left out.
+  const events = await rules.applyTo(account.id, { ...rule, tags: [urgent.id] }, [...found, { id: 9999, reason: '' }], (p) => steps.push(p.done))
+  assert.deepEqual([events.length, steps, find('Second').keywords.length, find('Third').keywords.length], [1, [0, 1, 2], 1, 0])
+  await rules.undo(events[0]!)
+  assert.deepEqual(['First', 'Second'].map((s) => find(s).keywords.length), [1, 0])
+
+  const moved = await rules.applyTo(account.id, { ...rule, read: true, move: TRASH }, await match())
+  assert.deepEqual([moved.length, server.folder('Trash').messages.length, inbox().map((m) => m.subject)], [2, 2, ['Third', 'Old generator']])
+  assert.equal(rules.list(account.id).rules.length, 0)
+  for (const id of moved) await rules.undo(id)
+  await mail.syncAll()
+  assert.deepEqual([server.folder('Trash').messages.length, find('First').seen, find('First').keywords.length], [0, false, 1])
+  await assert.rejects(rules.applyTo(account.id, { ...rule, read: true }, Array(51).fill(found[0])), /up to 50/)
+  assert.ok(store)
+})
+
 test('a rule can be tried on a range, a sender or chosen messages', async () => {
   const { vllm, rules, account, inbox } = await setUp(NONE, [...Array.from({ length: 30 }, (_, i) => raw(i + 1)), letter(1, 'From Anna', 'Hi'), letter(2, 'Anna again', 'Hi')])
   const rule = { ...RULE, about: 'x' }

@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
-import { Google } from '../src/main/google.ts'
+import { BrowserSignIn, GOOGLE } from '../src/main/browser-sign-in.ts'
 import { Mail } from '../src/main/mail.ts'
 import { Store } from '../src/main/store.ts'
 import { raw, startServer } from './server.ts'
@@ -52,31 +52,32 @@ async function setup() {
   })
   await new Promise<void>((resolve) => endpoint.listen(0, '127.0.0.1', resolve))
   cleanup.push(() => endpoint.close())
-  const google = new Google({
+  const google = new BrowserSignIn({
+    ...GOOGLE,
     clientId: 'client-id', clientSecret: 'client-secret', authorizeUrl: 'https://accounts.example/auth',
     tokenUrl: `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}/`,
     imap: { host: '127.0.0.1', port: imap.port, security: 'none' }
   }, (url) => fake.browse(url))
   const store = new Store(':memory:')
   const vault = { encrypt: (p: string) => new TextEncoder().encode(p), decrypt: (d: Uint8Array) => new TextDecoder().decode(d) }
-  const mail = new Mail(store, vault, () => {}, google)
+  const mail = new Mail(store, vault, () => {}, { google })
   cleanup.push(() => mail.close())
   return { fake, imap, mail }
 }
 
 test('signing in adds the account with the name from Google and downloads its mail', async () => {
   const { fake, mail } = await setup()
-  const account = await mail.signInWithGoogle('typed@example.com')
+  const account = await mail.signInWith('google', 'typed@example.com')
   assert.deepEqual([account.email, account.name, account.auth], [EMAIL, 'Анна Петрова', 'google'])
   assert.equal(fake.authorize!.get('login_hint'), 'typed@example.com')
   await mail.syncAll()
   assert.equal(mail.messages({ view: 'inbox', search: '', limit: 10 }).messages.length, 1)
-  await assert.rejects(mail.signInWithGoogle(EMAIL), /already added/)
+  await assert.rejects(mail.signInWith('google', EMAIL), /already added/)
 })
 
 test('an access token the server no longer accepts is replaced', async () => {
   const { fake, imap, mail } = await setup()
-  const { id } = await mail.signInWithGoogle(EMAIL)
+  const { id } = await mail.signInWith('google', EMAIL)
   await mail.syncAll()
   // Drop the connection but keep the cached token.
   imap.setToken('token-2')
@@ -90,7 +91,7 @@ test('an access token the server no longer accepts is replaced', async () => {
 
 test('sending signs in with a renewed access token', async () => {
   const { mail, fake } = await setup()
-  const { id, email } = await mail.signInWithGoogle(EMAIL)
+  const { id, email } = await mail.signInWith('google', EMAIL)
   await mail.syncAll()
   const smtp = await startSmtp(EMAIL)
   cleanup.push(smtp.stop)
@@ -108,7 +109,7 @@ test('sending signs in with a renewed access token', async () => {
 
 test('a withdrawn sign-in is reported, and signing in again repairs the account', async () => {
   const { fake, mail } = await setup()
-  const { id } = await mail.signInWithGoogle(EMAIL)
+  const { id } = await mail.signInWith('google', EMAIL)
   await mail.syncAll()
   fake.revoked = true
   mail.close()
@@ -117,9 +118,9 @@ test('a withdrawn sign-in is reported, and signing in again repairs the account'
 
   fake.revoked = false
   fake.email = 'other@gmail.com'
-  await assert.rejects(mail.signInWithGoogle(EMAIL, id), /signed in as other@gmail\.com/)
+  await assert.rejects(mail.signInWith('google', EMAIL, id), /signed in as other@gmail\.com/)
   fake.email = EMAIL
-  await mail.signInWithGoogle(EMAIL, id)
+  await mail.signInWith('google', EMAIL, id)
   await mail.syncAll()
   assert.equal(mail.state().status[id]!.error, null)
   assert.equal(mail.state().accounts.length, 1)
@@ -132,19 +133,19 @@ test('declined, incomplete, cancelled and forged sign-ins add nothing', async ()
     const query = new URL(url).searchParams
     return fetch(`${query.get('redirect_uri')}/?error=access_denied&state=${query.get('state')}`)
   }
-  await assert.rejects(mail.signInWithGoogle(EMAIL), /declined/)
+  await assert.rejects(mail.signInWith('google', EMAIL), /declined/)
 
   let forged: number | undefined
   fake.browse = async (url) => {
     forged = (await fetch(`${new URL(url).searchParams.get('redirect_uri')}/?code=evil&state=wrong`)).status
-    mail.cancelGoogleSignIn()
+    mail.cancelSignIn()
   }
-  await assert.rejects(mail.signInWithGoogle(EMAIL), /cancelled/)
+  await assert.rejects(mail.signInWith('google', EMAIL), /cancelled/)
   assert.equal(forged, 404)
 
   fake.browse = complete
   fake.scope = 'openid'
-  await assert.rejects(mail.signInWithGoogle(EMAIL), /without permission to read mail/)
+  await assert.rejects(mail.signInWith('google', EMAIL), /without permission to read mail/)
   assert.equal(mail.state().accounts.length, 0)
 })
 

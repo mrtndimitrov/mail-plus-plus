@@ -9,12 +9,12 @@ const call = (method: ApiMethod) => async (...args: unknown[]) => {
 
 const methods: ApiMethod[] = [
   'state', 'messages', 'message', 'setSeen', 'setFlagged', 'setTag', 'setTags', 'deleteMessages', 'moveMessages', 'markAllRead', 'sync', 'loadOlder', 'discover',
-  'addAccount', 'signInWithGoogle', 'cancelGoogleSignIn', 'updateAccount', 'setPreferences', 'setDefaults', 'removeAccount', 'saveAttachment',
+  'addAccount', 'signInWith', 'cancelSignIn', 'updateAccount', 'setPreferences', 'setDefaults', 'removeAccount', 'saveAttachment',
   'compose', 'replySource', 'send', 'remembered', 'remember', 'setCurrentAccount',
   'contacts', 'saveContact', 'shareContact', 'removeContact', 'orderAccounts',
   'drafts', 'continueDraft', 'loadDraft', 'keepDraft', 'saveDraft', 'discardDraft',
   'aiSetup', 'setAi', 'checkAi', 'signInToAi', 'cancelAiSignIn', 'signOutOfAi', 'keptSummary', 'summarize', 'stopSummary', 'aiReply', 'writeReply', 'stopReply',
-  'rules', 'readRule', 'saveRule', 'removeRule', 'orderRules', 'tryRule', 'stopTrial', 'undoRule', 'tagRules', 'exportSettings', 'chooseSettingsFile', 'importSettings', 'setAiRules',
+  'rules', 'readRule', 'saveRule', 'removeRule', 'orderRules', 'tryRule', 'stopTrial', 'applyRule', 'undoRule', 'tagRules', 'exportSettings', 'chooseSettingsFile', 'importSettings', 'setAiRules',
   'updateSetup', 'setAutoUpdate', 'checkUpdate', 'getUpdate', 'skipUpdate'
 ]
 
@@ -29,6 +29,11 @@ contextBridge.exposeInMainWorld('mail', {
     const handler = (_event: unknown, progress: TrialProgress) => listener(progress)
     ipcRenderer.on('trial', handler)
     return () => ipcRenderer.off('trial', handler)
+  },
+  onDeleteKey(listener: () => void) {
+    const handler = () => listener()
+    ipcRenderer.on('delete-key', handler)
+    return () => ipcRenderer.off('delete-key', handler)
   },
   onChange(listener: () => void) {
     const handler = () => listener()

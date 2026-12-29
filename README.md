@@ -23,7 +23,7 @@ A free mail app for Windows that can summarize your email, draft replies and fil
 | --- | --- |
 | Most providers and company servers | Your address and password, over IMAP or POP3 |
 | Gmail | Sign in with Google, or an [app password](https://myaccount.google.com/apppasswords) |
-| Outlook.com, Hotmail and Microsoft 365 | **Not yet:** Microsoft requires a browser sign-in that Mail++ doesn't have |
+| Outlook.com, Hotmail, Live, MSN and Microsoft 365 | Sign in with Microsoft. For a personal address, first allow IMAP in Outlook.com under **Settings > Mail > Forwarding and IMAP** |
 
 **Google may say it hasn't verified this app.** Google's review of Mail++ isn't finished, and until then it also limits how many people can sign in. If it stops you or you'd rather not continue, choose **Use an app password instead**. App passwords need 2-Step Verification on your Google account.
 

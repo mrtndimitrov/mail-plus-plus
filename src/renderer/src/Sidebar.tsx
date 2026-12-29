@@ -28,6 +28,14 @@ export function Sidebar({ state, view, onView, onAdd, onEdit, onSettings, onTags
   const order = state.accounts.map((a) => a.id)
   const reorder = useReorder(order, onOrder, (id) => `[data-account="${id}"] .account-name`)
   const inboxUnread = state.folders.filter((f) => f.specialUse === '\\Inbox' && state.accounts.some((a) => a.id === f.accountId && a.countUnread)).reduce((n, f) => n + f.unread, 0)
+  const [menuOpen, toggleMenu] = useRemembered('menu-open')
+  const menu: [IconName, string, () => void][] = [
+    ['plus', 'Add account', onAdd],
+    ['contacts', 'Contacts', onContacts],
+    ['rules', 'Rules', onRules],
+    ['tag', 'Tags', onTags],
+    ['settings', 'Settings', onSettings],
+  ]
   // The folder left open last time can be far down the list.
   useEffect(() => {
     // Returns a promise, which must not become the effect's clean-up.
@@ -58,12 +66,15 @@ export function Sidebar({ state, view, onView, onAdd, onEdit, onSettings, onTags
           <button title="Don't show this version again" onClick={() => void window.mail.skipUpdate(state.update!)}>Skip</button>
         </p>
       )}
-      <footer>
-        <button onClick={onAdd}><Icon name="plus" />Add account</button>
-        <button onClick={onContacts}><Icon name="contacts" />Contacts</button>
-        <button onClick={onRules}><Icon name="rules" />Rules</button>
-        <button onClick={onTags}><Icon name="tag" />Tags</button>
-        <button onClick={onSettings}><Icon name="settings" />Settings</button>
+      <footer className={menuOpen ? undefined : 'compact'}>
+        {menu.map(([icon, name, open]) => (
+          <button key={name} aria-label={name} title={menuOpen ? undefined : name} onClick={open}>
+            <Icon name={icon} />{menuOpen && name}
+          </button>
+        ))}
+        <button className="menu-toggle" aria-label="Full menu" aria-expanded={menuOpen} title={menuOpen ? undefined : 'Show names'} onClick={toggleMenu}>
+          <Icon name="chevron" />{menuOpen && 'Show only icons'}
+        </button>
       </footer>
     </nav>
   )
